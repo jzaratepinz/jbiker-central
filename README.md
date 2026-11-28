@@ -1,16 +1,17 @@
 # JBiker Central
 
-Aplicación web de administración para el taller J Biker.
+Aplicación web instalable para administrar el taller J Biker.
 
 ## Funciones
-- Registrar motos con cliente, placa, modelo, año y teléfono.
+- Registrar motos y consultar los datos de sus propietarios.
 - Administrar repuestos, referencias, aplicaciones, precios y existencias.
 - Preparar cotizaciones con varios conceptos, cantidades y precios unitarios.
-- Autocompletar los datos del cliente al seleccionar su moto.
-- Calcular el total, cambiar estados y abrir una versión para imprimir o guardar como PDF.
-- Interfaz adaptable a pantallas de computador y celular.
+- Autocompletar cliente al seleccionar una moto, calcular totales y generar una cotización imprimible o PDF.
+- Diseño adaptable e instalación como PWA en Android y iPhone.
 
-## Uso
-Abre `index.html` en un navegador moderno. Esta versión inicial conserva los registros en el almacenamiento local del navegador (`localStorage`); la sincronización entre usuarios o dispositivos se abordará después.
+## Instalar
+- Android: abre el sitio en Chrome y usa **Instalar app** o **Añadir a pantalla de inicio**.
+- iPhone: abre el sitio en Safari, toca **Compartir**, elige **Añadir a pantalla de inicio** y activa **Abrir como app web**.
 
-Incluye datos demostrativos para mostrar las secciones.
+## Datos
+Esta versión guarda registros localmente en cada navegador o instalación. La sincronización entre dispositivos se abordará en una etapa posterior.
