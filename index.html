@@ -77,7 +77,7 @@ document.getElementById("bg").classList.add("open");document.getElementById("clo
 document.addEventListener("click",e=>{const p=e.target.closest("[data-print]");if(p)printQuote(p.dataset.print);const w=e.target.closest("[data-whatsapp]");if(w)shareQuotePdf(w.dataset.whatsapp)});
 
 </script>
-<script src="./moto-card.js?v=15"></script><script src="./workflow.js?v=1"></script>
+<script src="./moto-card.js?v=15"></script><script src="./workflow.js?v=2"></script>
 <script>
 let jbInstallPrompt=null;
 const installAppButton=document.getElementById("install-app");
@@ -90,6 +90,7 @@ form.innerHTML=ios?'<p>Agrega JBiker Central a la pantalla de inicio de tu iPhon
 form.innerHTML+='<div class="actions"><button type="button" class="btn light" id="close-install">Cerrar</button></div>';bg.classList.add("open");document.getElementById("close-install").onclick=()=>bg.classList.remove("open")});
 if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(()=>{}))}
 </script><script>document.getElementById("bg").addEventListener("click",e=>{if(e.target===e.currentTarget)e.currentTarget.classList.remove("open")});document.addEventListener("keydown",e=>{if(e.key==="Escape"){document.getElementById("bg").classList.remove("open");document.querySelector(".side").classList.remove("open")}});const menu=document.getElementById("menu-toggle"),side=document.querySelector(".side");menu.addEventListener("click",()=>{const opened=side.classList.toggle("open");menu.setAttribute("aria-expanded",String(opened))});document.querySelector(".nav").addEventListener("click",()=>{side.classList.remove("open");menu.setAttribute("aria-expanded","false")});document.getElementById("home-logo").addEventListener("click",()=>{go("inicio");side.classList.remove("open");menu.setAttribute("aria-expanded","false")});document.addEventListener("click",e=>{if(!side.contains(e.target)&&e.target!==menu){side.classList.remove("open");menu.setAttribute("aria-expanded","false")}});</script></body></html>
+
 
 
 
