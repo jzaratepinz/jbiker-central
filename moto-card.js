@@ -1,7 +1,7 @@
 (function(){
   const originalOpenForm=window.openForm;
   const OCR_CDN="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js";
-  const ZXING_CDN="https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/umd/zxing-browser.min.js";
+  const ZXING_CDN="https://unpkg.com/@zxing/browser@0.2.1/umd/zxing-browser.min.js";
   const scriptLoads={};
   function loadScript(id,url){
     if(scriptLoads[id])return scriptLoads[id];
@@ -18,11 +18,11 @@
   }
   const cardFields=[
     ["cliente","Propietario","text","Nombre que aparece en la tarjeta",true],
-    ["telefono","Teléfono del propietario","tel","Se ingresa manualmente",false],
+    ["telefono","Teléfono del propietario (obligatorio)","tel","Se ingresa manualmente",true],
     ["placa","Placa","text","Placa del vehículo",true],
     ["marca","Marca","text","Marca",true],
-    ["linea","Línea","text","Línea o referencia",false],
-    ["modelo","Modelo / año","number","2023",true],
+    ["linea","Línea","text","Línea o referencia",true],
+    ["anio","Año (MODELO)","number","2023",true],
     ["cilindraje","Cilindraje (CC)","number","150",false],
     ["color","Color","text","Color",false],
     ["clase","Clase de vehículo","text","Motocicleta",false],
@@ -32,21 +32,24 @@
     ["motor","Número de motor","text","Opcional",false],
     ["chasis","VIN / número de chasis","text","Opcional",false]
   ];
-  function openMotoForm(){
+  function openMotoForm(motoId){
+    const existing=motoId?data.motos.find(m=>m.id===motoId):null;
     const bg=document.getElementById("bg"),form=document.getElementById("form"),title=document.getElementById("modal-title");
-    title.textContent="Registrar moto";form.className="form";
-    const fields=cardFields.map(([name,label,type,placeholder,required])=>'<div class="field"><label for="moto-'+name+'">'+label+'</label><input id="moto-'+name+'" name="'+name+'" type="'+type+'" placeholder="'+escapeHtml(placeholder)+'" '+(required?'required ':'')+(type==="number"?'min="0" step="1" ':'')+'></div>').join("");
+    title.textContent=existing?"Editar moto":"Registrar moto";form.className="form";
+    const fields=cardFields.map(([name,label,type,placeholder,required])=>'<div class="field"><label for="moto-'+name+'">'+label+(required?' <b class="required-mark">*</b>':'')+'</label><input id="moto-'+name+'" name="'+name+'" type="'+type+'" placeholder="'+escapeHtml(placeholder)+'" '+(required?'required aria-required="true" ':'')+(type==="number"?'min="0" step="1" ':'')+'></div>').join("");
     form.innerHTML='<section class="card-reader wide" aria-labelledby="card-reader-title"><div><h3 id="card-reader-title">Leer tarjeta de propiedad</h3><p>Adjunta el frente para reconocer los datos de la moto. El reverso es opcional y permite leer el código PDF417.</p></div><div class="card-reader-files"><label class="card-file"><span>Frente de la tarjeta</span><input id="card-front-file" type="file" accept="image/*" capture="environment"></label><label class="card-file"><span>Reverso de la tarjeta (opcional)</span><input id="card-back-file" type="file" accept="image/*" capture="environment"></label></div><div class="reader-controls"><button class="btn light" id="read-card" type="button">Leer tarjeta</button><span id="card-read-status" role="status" aria-live="polite">La foto se procesa en este dispositivo. La primera lectura requiere internet para cargar el lector en español.</span></div><small class="reader-privacy">No se guarda la foto, la huella ni el número de identificación. Solo se guardan los campos de la moto al tocar Guardar.</small></section>'+fields+'<div class="field"><label for="moto-estado">Estado</label><select id="moto-estado" name="estado" required><option>Registrada</option><option>En taller</option></select></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar moto</button></div>';
+    if(existing){for(const [key,value] of Object.entries({cliente:existing.cliente,telefono:existing.telefono,placa:existing.placa,marca:existing.marca,linea:existing.linea||existing.modelo,anio:existing.anio||(typeof existing.modelo==="number"?existing.modelo:""),cilindraje:existing.cilindraje||"",color:existing.color||"",clase:existing.clase||"",servicio:existing.servicio||"",combustible:existing.combustible||"",capacidad:existing.capacidad||"",motor:existing.motor||"",chasis:existing.chasis||"",estado:existing.estado||"Registrada"})){if(form.elements.namedItem(key))form.elements.namedItem(key).value=value}}
     bg.classList.add("open");
     document.getElementById("cancel").onclick=()=>bg.classList.remove("open");
     document.getElementById("read-card").onclick=()=>readVehicleCard(form);
     form.onsubmit=e=>{
       e.preventDefault();const d=Object.fromEntries(new FormData(form).entries());
-      data.motos.push({id:crypto.randomUUID(),...d,modelo:Number(d.modelo),cilindraje:Number(d.cilindraje)||"",capacidad:Number(d.capacidad)||""});
-      save();bg.classList.remove("open");render();go("motos");notify("Moto registrada correctamente.");
+      const moto={...d,modelo:d.linea,linea:d.linea,anio:Number(d.anio),cilindraje:Number(d.cilindraje),capacidad:Number(d.capacidad)||""};
+      if(existing)Object.assign(existing,moto);else data.motos.push({id:crypto.randomUUID(),...moto});
+      save();bg.classList.remove("open");render();go("motos");notify(existing?"Moto actualizada correctamente.":"Moto registrada correctamente.");
     };
   }
-  window.openForm=function(type){if(type==="moto")return openMotoForm();return originalOpenForm(type)};
+  window.openForm=function(type,motoId){if(type==="moto")return openMotoForm(motoId);return originalOpenForm(type,motoId)};
   function openAdditionalForm(id){
     const q=data.cotizaciones.find(x=>x.id===id);if(!q)return;
     const bg=document.getElementById("bg"),form=document.getElementById("form"),title=document.getElementById("modal-title");title.textContent="Agregar adicional a "+q.num;form.className="form";
@@ -68,7 +71,7 @@
     const clean=normalizeText(text),out={};
     const take=(key,label,maxWords)=>{let s=extractSection(clean,label);if(key==="cliente")s=s.replace(/^(?:APELLIDO\w*\s*(?:\(\s*S\s*\))?\s*Y\s*NOMBRE\w*\s*(?:\(\s*S\s*\))?\s*)/,"");out[key]=firstWords(s,maxWords)};
     take("placa","PLACA",1);take("marca","MARCA",2);take("linea","LINEA",4);
-    let year=extractSection(clean,"MODELO").match(/\b(?:19|20)\d{2}\b/);if(year)out.modelo=year[0];
+    let year=extractSection(clean,"MODELO").match(/\b(?:19|20)\d{2}\b/);if(year)out.anio=year[0];
     let cc=extractSection(clean,"CILINDRADA").match(/\b\d{2,4}\b/);if(cc)out.cilindraje=cc[0];
     take("color","COLOR",2);take("clase","CLASE\\s+DE\\s+VEHICULO",3);take("servicio","SERVICIO",2);take("combustible","COMBUSTIBLE",2);
     let capacity=extractSection(clean,"CAPACIDAD").match(/\b\d{1,2}\b/);if(capacity)out.capacidad=capacity[0];
@@ -78,18 +81,24 @@
     Object.keys(out).forEach(k=>{if(!out[k])delete out[k]});return out;
   }
   async function loadImageCanvas(file){
-    const bitmap=await createImageBitmap(file);const scale=Math.min(1.7,2400/Math.max(bitmap.width,bitmap.height));
-    const canvas=document.createElement("canvas");canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
-    const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.filter="grayscale(1) contrast(1.18)";ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();return canvas;
+    const bitmap=await createImageBitmap(file),aspect=1.55;
+    const cardWidth=Math.min(bitmap.width*.98,bitmap.height*.98*aspect),cardHeight=cardWidth/aspect;
+    const left=Math.max(0,Math.min(bitmap.width-cardWidth,(bitmap.width-cardWidth)/2));
+    const centerY=bitmap.height*.52,top=Math.max(0,Math.min(bitmap.height-cardHeight,centerY-cardHeight/2));
+    const scale=Math.min(2,2600/Math.max(cardWidth,cardHeight));
+    const canvas=document.createElement("canvas");canvas.width=Math.round(cardWidth*scale);canvas.height=Math.round(cardHeight*scale);
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.filter="grayscale(1) contrast(1.28) brightness(1.02)";ctx.drawImage(bitmap,left,top,cardWidth,cardHeight,0,0,canvas.width,canvas.height);bitmap.close();return canvas;
   }
+  function cardStrip(source,topRatio,bottomRatio){const c=document.createElement("canvas"),y=Math.round(source.height*topRatio),h=Math.max(1,Math.round(source.height*(bottomRatio-topRatio)));c.width=source.width;c.height=h;c.getContext("2d").drawImage(source,0,y,source.width,h,0,0,c.width,c.height);return c}
+  function rotateCanvas(source,angle){if(!angle)return source;const c=document.createElement("canvas"),ctx=c.getContext("2d");c.width=source.height;c.height=source.width;ctx.translate(c.width/2,c.height/2);ctx.rotate(angle*Math.PI/180);ctx.drawImage(source,-source.width/2,-source.height/2);return c}
   function setReadStatus(form,message){const el=form.querySelector("#card-read-status");if(el)el.textContent=message}
   async function readPdf417(file){
     if(!file)return "";
     await loadScript("zxing-browser-script",ZXING_CDN);
-    const lib=window.ZXingBrowser||window.ZXing;if(!lib||!lib.BrowserPDF417Reader)throw new Error("No se encontró el lector PDF417");
-    const reader=new lib.BrowserPDF417Reader(),image=new Image(),url=URL.createObjectURL(file);
-    try{image.src=url;await image.decode();const result=await reader.decodeFromImageElement(image);return result&&typeof result.getText==="function"?result.getText():String(result?.text||"")}
-    finally{URL.revokeObjectURL(url);reader.reset&&reader.reset()}
+    let lib=window.ZXingBrowser||window.ZXing;if(!lib?.BrowserPDF417Reader){try{lib=await import("https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/+esm")}catch{throw new Error("No se encontró el lector PDF417")}}if(!lib?.BrowserPDF417Reader)throw new Error("No se encontró el lector PDF417");
+    const reader=new lib.BrowserPDF417Reader(),card=await loadImageCanvas(file),barcode=cardStrip(card,.53,.98),variants=[barcode,rotateCanvas(barcode,90),rotateCanvas(barcode,270)];
+    try{for(const canvas of variants){try{const result=await reader.decodeFromCanvas(canvas);const value=result&&typeof result.getText==="function"?result.getText():String(result?.text||"");if(value)return value}catch{}}throw new Error("No fue posible decodificar el código")}
+    finally{reader.reset&&reader.reset()}
   }
   async function readVehicleCard(form){
     const front=form.querySelector("#card-front-file").files[0],back=form.querySelector("#card-back-file").files[0];
@@ -102,13 +111,14 @@
       if(!window.Tesseract?.createWorker)throw new Error("No se pudo iniciar el lector de texto");
       worker=await window.Tesseract.createWorker("spa",1,{logger:m=>{if(m.status==="recognizing text")setReadStatus(form,"Leyendo tarjeta… "+Math.round((m.progress||0)*100)+"%")}});
       await worker.setParameters({tessedit_pageseg_mode:"11",preserve_interword_spaces:"1"});
-      for(const [label,file] of [["frente",front],["reverso",back]])if(file){setReadStatus(form,"Leyendo "+label+" de la tarjeta…");const canvas=await loadImageCanvas(file);await worker.setParameters({tessedit_pageseg_mode:"11"});const result=await worker.recognize(canvas);chunks.push(result.data.text||"");if(label==="frente"){await worker.setParameters({tessedit_pageseg_mode:"6"});const block=await worker.recognize(canvas);chunks.push(block.data.text||"")}}
+      for(const [label,file] of [["frente",front],["reverso",back]])if(file){setReadStatus(form,"Leyendo "+label+" de la tarjeta…");const canvas=await loadImageCanvas(file);await worker.setParameters({tessedit_pageseg_mode:"6",preserve_interword_spaces:"1"});const whole=await worker.recognize(canvas);chunks.push(whole.data.text||"");if(label==="frente"){for(const [a,b] of [[.20,.48],[.37,.73],[.62,.99]]){await worker.setParameters({tessedit_pageseg_mode:"11"});const strip=await worker.recognize(cardStrip(canvas,a,b));chunks.push(strip.data.text||"")}}}
       if(back){try{const payload=await readPdf417(back);barcodeRead=!!payload;chunks.push(payload);/* El contenido se usa solo para extraer campos y luego se descarta. */}catch(error){barcodeRead=false}}
       const detected=parseCardFields(chunks.join("\n"));let count=0;
       for(const [key,value] of Object.entries(detected)){const input=form.elements.namedItem(key);if(input&&value){input.value=value;count++}}
+      const missing=cardFields.filter(([key,,, ,required])=>required&&!String(form.elements.namedItem(key)?.value||"").trim()).map(([,label])=>label.replace(/ \(obligatorio\)/i,""));
       if(worker){await worker.terminate();worker=null}
       const codeText=barcodeRead?" Se leyó el código PDF417 del reverso.":(back?" No se pudo leer el PDF417; la lectura de texto sí se intentó.":"");
-      setReadStatus(form,count?"Se precargaron "+count+" campos. Revísalos y corrige cualquier error antes de guardar."+codeText:"No se reconocieron campos con claridad. Prueba una foto frontal, recta y con buena luz."+codeText);
+      setReadStatus(form,count?"Se precargaron "+count+" campos. Revísalos; completa los obligatorios que faltan: "+(missing.join(", ")||"ninguno")+"."+codeText:"No se reconocieron campos con claridad. Prueba una foto frontal, recta y con buena luz."+codeText);
     }catch(error){setReadStatus(form,"No se pudo cargar el lector. Revisa la conexión y vuelve a intentarlo; también puedes llenar los campos manualmente.");if(worker)await worker.terminate().catch(()=>{})}
     finally{button.disabled=false}
   }
