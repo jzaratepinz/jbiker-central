@@ -1,8 +1,17 @@
+/** Motorcycle editor and client-side OCR/PDF417 card reader. */
+/**
+ * JBiker Central — Copyright © 2026 Jhon Zarate.
+ * Desarrollador principal: Jhon Zarate.
+ * Extends the motorcycle form with OCR/PDF417 assistance and quote extras.
+ * All recognition runs in the browser; users review fields before saving.
+ */
 (function(){
+  // Wrap the shared form so motorcycle records use the extended card-aware editor.
   const originalOpenForm=window.openForm;
   const OCR_CDN="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js";
   const ZXING_CDN="https://unpkg.com/@zxing/browser@0.2.1/umd/zxing-browser.min.js";
   const scriptLoads={};
+  /** Loads each optional OCR library once and shares an in-flight request. */
   function loadScript(id,url){
     if(scriptLoads[id])return scriptLoads[id];
     scriptLoads[id]=new Promise((resolve,reject)=>{
@@ -32,6 +41,7 @@
     ["motor","Número de motor","text","Opcional",false],
     ["chasis","VIN / número de chasis","text","Opcional",false]
   ];
+  /** Creates or updates a motorcycle; OCR suggestions remain editable before save. */
   function openMotoForm(motoId){
     const existing=motoId?data.motos.find(m=>m.id===motoId):null;
     const bg=document.getElementById("bg"),form=document.getElementById("form"),title=document.getElementById("modal-title");
@@ -40,33 +50,38 @@
     form.innerHTML='<section class="card-reader wide" aria-labelledby="card-reader-title"><div><h3 id="card-reader-title">Leer tarjeta de propiedad</h3><p>Adjunta el frente para reconocer los datos de la moto. El reverso es opcional y permite leer el código PDF417.</p></div><div class="card-reader-files"><label class="card-file"><span>Frente de la tarjeta</span><input id="card-front-file" type="file" accept="image/*" capture="environment"></label><label class="card-file"><span>Reverso de la tarjeta (opcional)</span><input id="card-back-file" type="file" accept="image/*" capture="environment"></label></div><div class="reader-controls"><button class="btn light" id="read-card" type="button">Leer tarjeta</button><span id="card-read-status" role="status" aria-live="polite">La foto se procesa en este dispositivo. La primera lectura requiere internet para cargar el lector en español.</span></div><small class="reader-privacy">No se guarda la foto, la huella ni el número de identificación. Solo se guardan los campos de la moto al tocar Guardar.</small></section>'+fields+'<div class="field"><label for="moto-estado">Estado</label><select id="moto-estado" name="estado" required><option>Registrada</option><option>En taller</option></select></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar moto</button></div>';
     if(existing){for(const [key,value] of Object.entries({cliente:existing.cliente,telefono:existing.telefono,placa:existing.placa,marca:existing.marca,linea:existing.linea||existing.modelo,anio:existing.anio||(typeof existing.modelo==="number"?existing.modelo:""),cilindraje:existing.cilindraje||"",color:existing.color||"",clase:existing.clase||"",servicio:existing.servicio||"",combustible:existing.combustible||"",capacidad:existing.capacidad||"",motor:existing.motor||"",chasis:existing.chasis||"",estado:existing.estado||"Registrada"})){if(form.elements.namedItem(key))form.elements.namedItem(key).value=value}}
     bg.classList.add("open");
-    document.getElementById("cancel").onclick=()=>bg.classList.remove("open");
+    document.getElementById("cancel").onclick=closeModal;
     document.getElementById("read-card").onclick=()=>readVehicleCard(form);
     form.onsubmit=e=>{
       e.preventDefault();const d=Object.fromEntries(new FormData(form).entries());
       const moto={...d,modelo:d.linea,linea:d.linea,anio:Number(d.anio),cilindraje:Number(d.cilindraje),capacidad:Number(d.capacidad)||""};
       if(existing)Object.assign(existing,moto);else data.motos.push({id:crypto.randomUUID(),...moto});
-      save();bg.classList.remove("open");render();go("motos");notify(existing?"Moto actualizada correctamente.":"Moto registrada correctamente.");
+      save();closeModal();render();go("motos");notify(existing?"Moto actualizada correctamente.":"Moto registrada correctamente.");
     };
   }
   window.openForm=function(type,motoId){if(type==="moto")return openMotoForm(motoId);return originalOpenForm(type,motoId)};
+  /** Adds one extra service/part line and returns its quote to pending review. */
   function openAdditionalForm(id){
     const q=data.cotizaciones.find(x=>x.id===id);if(!q)return;
     const bg=document.getElementById("bg"),form=document.getElementById("form"),title=document.getElementById("modal-title");title.textContent="Agregar adicional a "+q.num;form.className="form";
     form.innerHTML='<div class="field wide"><label for="extra-concepto">Trabajo o repuesto adicional</label><input id="extra-concepto" required maxlength="120" placeholder="Describe el trabajo o repuesto"></div><div class="field"><label for="extra-cantidad">Cantidad</label><input id="extra-cantidad" type="number" min="1" step="1" value="1" required></div><div class="field"><label for="extra-valor">Valor unitario (COP)</label><input id="extra-valor" type="number" min="0" step="1" required></div><div class="field wide"><small>El adicional se suma al total y quedará identificado en el PDF. La cotización vuelve a Pendiente para compartir la actualización con el cliente.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar adicional</button></div>';
-    bg.classList.add("open");document.getElementById("cancel").onclick=()=>bg.classList.remove("open");
-    form.onsubmit=e=>{e.preventDefault();const concepto=document.getElementById("extra-concepto").value.trim(),cantidad=Number(document.getElementById("extra-cantidad").value),valor=Number(document.getElementById("extra-valor").value);if(!concepto||cantidad<1||valor<0)return;q.adicionales=q.adicionales||[];q.adicionales.push({concepto,cantidad,valor,fecha:new Date().toISOString().slice(0,10)});q.estado="Pendiente";save();bg.classList.remove("open");render();notify("Adicional agregado. Cotización pendiente de actualización.")};
+    bg.classList.add("open");document.getElementById("cancel").onclick=closeModal;
+    form.onsubmit=e=>{e.preventDefault();const concepto=document.getElementById("extra-concepto").value.trim(),cantidad=Number(document.getElementById("extra-cantidad").value),valor=Number(document.getElementById("extra-valor").value);if(!concepto||cantidad<1||valor<0)return;q.adicionales=q.adicionales||[];q.adicionales.push({concepto,cantidad,valor,fecha:new Date().toISOString().slice(0,10)});q.estado="Pendiente";save();closeModal();render();notify("Adicional agregado. Cotización pendiente de actualización.")};
   }
   document.addEventListener("click",e=>{const extra=e.target.closest("[data-extra]");if(extra)openAdditionalForm(extra.dataset.extra);const delivered=e.target.closest("[data-deliver]");if(delivered){const q=data.cotizaciones.find(x=>x.id===delivered.dataset.deliver);if(q){q.estado="Entregada";q.fechaEntrega=new Date().toISOString().slice(0,10);save();render();notify("Cotización marcada como entregada.")}}});
+  /** Normalizes OCR output so Spanish labels and values are easier to match. */
   function normalizeText(text){return String(text||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[|]/g,"I").replace(/[\t\r]+/g," ").replace(/\s+/g," ").trim()}
   const cardLabels=["PROPIETARIO","IDENTIFICACION","PLACA","MARCA","LINEA","MODELO","CILINDRADA","COLOR","CLASE DE VEHICULO","TIPO CARROCERIA","COMBUSTIBLE","CAPACIDAD","NUMERO DE MOTOR","NUMERO DE SERIE","VIN","SERVICIO","REG","RESTRICCION MOVILIDAD","DECLARACION IMPORTACION","FECHA MATRICULA","FECHA VENCIMIENTO","PUERTAS","BLINDAJE","POTENCIA HP"];
+  /** Extracts the text following a card label up to the next known label. */
   function extractSection(text,label){
     const start=new RegExp("\\b"+label+"\\b","i").exec(text);if(!start)return "";
     let tail=text.slice(start.index+start[0].length);let end=tail.length;
     for(const next of cardLabels){if(next===label)continue;const m=new RegExp("\\b"+next+"\\b","i").exec(tail);if(m&&m.index<end)end=m.index}
     return tail.slice(0,Math.min(end,90)).replace(/^[\s:#.,;–—-]+/,"").trim();
   }
+  /** Keeps the requested leading words when parsing a field value. */
   function firstWords(value,count){return String(value||"").trim().split(/\s+/).filter(Boolean).slice(0,count).join(" ").replace(/[.,;:]+$/g,"")}
+  /** Maps OCR/PDF417 text into fields used by the motorcycle form. */
   function parseCardFields(text){
     const clean=normalizeText(text),out={};
     const take=(key,label,maxWords)=>{let s=extractSection(clean,label);if(key==="cliente")s=s.replace(/^(?:APELLIDO\w*\s*(?:\(\s*S\s*\))?\s*Y\s*NOMBRE\w*\s*(?:\(\s*S\s*\))?\s*)/,"");out[key]=firstWords(s,maxWords)};
@@ -80,6 +95,7 @@
     let chassis=extractSection(clean,"VIN").match(/[A-Z0-9-]{10,24}/)||extractSection(clean,"NUMERO\s+DE\s+CHASIS").match(/[A-Z0-9-]{10,24}/)||extractSection(clean,"NUMERO\s+DE\s+SERIE").match(/[A-Z0-9-]{10,24}/);if(chassis)out.chasis=chassis[0];
     Object.keys(out).forEach(k=>{if(!out[k])delete out[k]});return out;
   }
+  /** Converts a photo into a normalized canvas, optionally cropping to card shape. */
   async function loadImageCanvas(file,cropCard=true){
     const bitmap=await createImageBitmap(file),aspect=1.55;
     let left=0,top=0,width=bitmap.width,height=bitmap.height;
@@ -88,10 +104,15 @@
     const canvas=document.createElement("canvas");canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
     const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.filter="grayscale(1) contrast(1.28) brightness(1.02)";ctx.drawImage(bitmap,left,top,width,height,0,0,canvas.width,canvas.height);bitmap.close();return canvas;
   }
+  /** Crops a horizontal card region for a focused barcode pass. */
   function cardStrip(source,topRatio,bottomRatio){const c=document.createElement("canvas"),y=Math.round(source.height*topRatio),h=Math.max(1,Math.round(source.height*(bottomRatio-topRatio)));c.width=source.width;c.height=h;c.getContext("2d").drawImage(source,0,y,source.width,h,0,0,c.width,c.height);return c}
+  /** Rotates an image variant to handle sideways reverse-side photos. */
   function rotateCanvas(source,angle){if(!angle)return source;const c=document.createElement("canvas"),ctx=c.getContext("2d");c.width=source.height;c.height=source.width;ctx.translate(c.width/2,c.height/2);ctx.rotate(angle*Math.PI/180);ctx.drawImage(source,-source.width/2,-source.height/2);return c}
+  /** Creates a high-contrast black/white image variant for barcode decoding. */
   function thresholdCanvas(source,threshold=172){const c=document.createElement("canvas");c.width=source.width;c.height=source.height;const ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(source,0,0);const image=ctx.getImageData(0,0,c.width,c.height),d=image.data;for(let i=0;i<d.length;i+=4){const v=(d[i]*299+d[i+1]*587+d[i+2]*114)/1000,g=v<threshold?0:255;d[i]=d[i+1]=d[i+2]=g}ctx.putImageData(image,0,0);return c}
+  /** Updates the accessible progress and result message for card reading. */
   function setReadStatus(form,message){const el=form.querySelector("#card-read-status");if(el)el.textContent=message}
+  /** Tries several image variants to decode the reverse-side PDF417 barcode. */
   async function readPdf417(file){
     if(!file)return "";
     await loadScript("zxing-browser-script",ZXING_CDN);
@@ -100,6 +121,7 @@
     try{let reason="NotFoundException";for(const canvas of variants){try{const result=await reader.decodeFromCanvas(canvas);const value=result&&typeof result.getText==="function"?result.getText():String(result?.text||"");if(value)return value}catch(error){reason=error?.name||reason}}throw new Error("PDF417_DECODE_"+reason)}
     finally{reader.reset&&reader.reset()}
   }
+  /** Reads attached card photos locally and fills only recognized form fields. */
   async function readVehicleCard(form){
     const front=form.querySelector("#card-front-file").files[0],back=form.querySelector("#card-back-file").files[0];
     if(!front&&!back){setReadStatus(form,"Adjunta al menos una foto de la tarjeta.");return}
@@ -123,3 +145,4 @@
     finally{button.disabled=false}
   }
 })();
+
