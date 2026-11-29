@@ -1,0 +1,165 @@
+(() => {
+  data.ordenes = Array.isArray(data.ordenes) ? data.ordenes : [];
+  const root = document.getElementById("orders");
+  const modal = document.getElementById("bg");
+  const form = document.getElementById("form");
+  const title = document.getElementById("modal-title");
+  const esc = escapeHtml;
+  const bikeName = id => {
+    const m = getMoto(id);
+    return m ? `${m.placa} · ${m.marca} ${m.modelo}` : "Moto sin registro";
+  };
+  const findOrder = id => data.ordenes.find(o => o.id === id);
+  const linkedQuote = order => data.cotizaciones.find(q => q.id === order.cotizacionId || q.ordenId === order.id);
+  const total = order => {
+    const q = linkedQuote(order);
+    return q ? quoteTotal(q) : Number(order.total || 0);
+  };
+  const paid = order => (order.pagos || []).reduce((n, p) => n + Number(p.valor || 0), 0);
+  const balance = order => Math.max(0, total(order) - paid(order));
+  const states = ["Recibida", "Esperando aprobación", "Cotización rechazada", "Autorizada", "En reparación", "Esperando repuesto", "Lista para entregar", "Entregada"];
+  const stage = status => ({"Recibida":"receipt","Esperando aprobación":"pending","Autorizada":"approved","En reparación":"working","Esperando repuesto":"pending","Lista para entregar":"ready","Entregada":"done"})[status] || "pending";
+
+  function nextNumber() {
+    const n = Math.max(0, ...data.ordenes.map(o => Number(String(o.num || "").split("-").pop()) || 0)) + 1;
+    return `OT-${String(n).padStart(3, "0")}`;
+  }
+
+  function receiveForm() {
+    if (!data.motos.length) { notify("Primero registra una moto para abrir la recepción."); go("motos"); return; }
+    title.textContent = "Recibir moto";
+    form.className = "form";
+    form.innerHTML = '<div class="field wide"><label for="receive-bike">Moto y placa *</label><select id="receive-bike" name="motoId" required><option value="">Selecciona una moto</option>' + data.motos.map(m => `<option value="${esc(m.id)}">${esc(bikeName(m.id))}</option>`).join("") + '</select></div><div class="field"><label for="receive-km">Kilometraje</label><input id="receive-km" name="kilometraje" type="number" min="0" step="1" placeholder="Ej. 24500"></div><div class="field"><label for="receive-fuel">Nivel de combustible</label><select id="receive-fuel" name="combustible"><option value="">No registrado</option><option>Reserva</option><option>1/4</option><option>1/2</option><option>3/4</option><option>Lleno</option></select></div><div class="field wide"><label for="receive-reason">Motivo de ingreso / solicitud del cliente *</label><textarea id="receive-reason" name="motivo" rows="3" maxlength="500" required placeholder="Describe qué necesita revisar o reparar"></textarea></div><div class="field wide"><label for="receive-condition">Estado visible, accesorios u observaciones</label><textarea id="receive-condition" name="observaciones" rows="3" maxlength="500" placeholder="Rayones, espejos, casco u otros elementos que deja el cliente"></textarea></div><div class="field wide"><small>La recepción crea una orden inicial. Las fotos de ingreso y la firma se pueden agregar en una etapa posterior.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Crear recepción</button></div>';
+    modal.classList.add("open");
+    document.getElementById("cancel").onclick = () => modal.classList.remove("open");
+    form.onsubmit = e => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(form));
+      const m = getMoto(d.motoId);
+      const order = {id: crypto.randomUUID(), num: nextNumber(), motoId: d.motoId, cliente: m?.cliente || "", telefono: m?.telefono || "", recibido: new Date().toISOString(), kilometraje: d.kilometraje ? Number(d.kilometraje) : "", combustible: d.combustible, motivo: d.motivo.trim(), observaciones: d.observaciones.trim(), estado: "Recibida", pagos: [], repuestosUsados: []};
+      data.ordenes.push(order); save(); modal.classList.remove("open"); go("ordenes"); renderOrders(); notify(`${order.num} creada.`);
+    };
+  }
+
+  function quoteFromOrder(id) {
+    const order = findOrder(id); if (!order) return;
+    window.__jbOrderForQuote = id;
+    go("cotizaciones"); openForm("cotizacion");
+    const bike = document.getElementById("quote-bike");
+    const client = document.getElementById("quote-client");
+    if (bike) { bike.value = order.motoId; bike.dispatchEvent(new Event("change", {bubbles:true})); }
+    if (client) client.value = order.cliente || getMoto(order.motoId)?.cliente || "";
+    if (document.getElementById("quote-phone")) document.getElementById("quote-phone").value = order.telefono || getMoto(order.motoId)?.telefono || "";
+    const was = new Set(data.cotizaciones.map(q => q.id));
+    form.addEventListener("submit", () => setTimeout(() => {
+      const q = data.cotizaciones.find(x => !was.has(x.id));
+      if (q) { const previous=linkedQuote(order); if(previous&&previous.id!==q.id)previous.ordenId=""; q.ordenId = id; order.cotizacionId = q.id; order.estado = "Esperando aprobación"; save(); render(); }
+      window.__jbOrderForQuote = null;
+    }, 0), {once:true, capture:true});
+  }
+
+  function createOrderFromQuote(quoteId) {
+    const q = data.cotizaciones.find(x => x.id === quoteId); if (!q || q.estado !== "Aprobada") return;
+    const existing = data.ordenes.find(o => o.cotizacionId === q.id || o.id === q.ordenId);
+    if (existing) { go("ordenes"); return; }
+    const m = getMoto(q.moto);
+    const order = {id: crypto.randomUUID(), num: nextNumber(), motoId: q.moto, cliente: q.cliente, telefono: q.telefono || m?.telefono || "", recibido: new Date().toISOString(), kilometraje: "", combustible: "", motivo: q.detalle || "Trabajo aprobado en cotización", observaciones: "Creada desde cotización aprobada", estado: "Autorizada", cotizacionId: q.id, pagos: [], repuestosUsados: []};
+    q.ordenId = order.id; data.ordenes.push(order); save(); render(); go("ordenes"); renderOrders(); notify(`${q.num} convertida en ${order.num}.`);
+  }
+
+  function addPartForm(id) {
+    const order = findOrder(id); if (!order) return;
+    title.textContent = `Repuesto usado · ${order.num}`; form.className = "form";
+    form.innerHTML = '<div class="field wide"><label for="used-part">Repuesto del inventario *</label><select id="used-part" name="parteId" required><option value="">Selecciona</option>' + data.partes.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)} · ${p.stock} disponibles</option>`).join("") + '</select></div><div class="field"><label for="used-qty">Cantidad *</label><input id="used-qty" name="cantidad" type="number" min="1" step="1" value="1" required></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Descontar y agregar</button></div>';
+    modal.classList.add("open"); document.getElementById("cancel").onclick = () => modal.classList.remove("open");
+    form.onsubmit = e => {
+      e.preventDefault(); const d = Object.fromEntries(new FormData(form)); const p = data.partes.find(x => x.id === d.parteId), qty = Number(d.cantidad);
+      if (!p || qty < 1) return;
+      if (p.stock < qty) { notify(`Stock insuficiente: quedan ${p.stock} unidades.`); return; }
+      p.stock -= qty; order.repuestosUsados = order.repuestosUsados || []; order.repuestosUsados.push({parteId:p.id,nombre:p.nombre,cantidad:qty,fecha:new Date().toISOString()});
+      modal.classList.remove("open"); save(); render(); renderOrders(); notify(`${p.nombre} descontado del inventario.`);
+    };
+  }
+
+  function deliveryForm(id) {
+    const order = findOrder(id); if (!order) return;
+    title.textContent = `Entrega y pago · ${order.num}`; form.className = "form";
+    form.innerHTML = `<div class="field wide"><small>Total ${cash(total(order))} · Pagado ${cash(paid(order))} · Saldo ${cash(balance(order))}</small></div><div class="field"><label for="pay-value">Valor recibido ahora *</label><input id="pay-value" name="valor" type="number" min="0" max="${balance(order)}" step="1" value="${balance(order)}" required></div><div class="field"><label for="pay-method">Medio de pago *</label><select id="pay-method" name="medio" required><option value="">Selecciona</option><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option><option>Sin pago</option></select></div><div class="field wide"><label for="pay-note">Nota (opcional)</label><input id="pay-note" name="nota" maxlength="160" placeholder="Referencia o detalle del pago"></div><div class="field wide"><small>La orden puede entregarse con saldo pendiente. JBiker lo dejará visible en el registro.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Registrar pago y entrega</button></div>`;
+    modal.classList.add("open"); document.getElementById("cancel").onclick = () => modal.classList.remove("open");
+    form.onsubmit = e => {
+      e.preventDefault(); const d = Object.fromEntries(new FormData(form)), value = Number(d.valor);
+      if (!Number.isFinite(value) || value < 0 || value > balance(order)) { notify(`El pago no puede superar el saldo de ${cash(balance(order))}.`); return; }
+      if (value > 0) { order.pagos = order.pagos || []; order.pagos.push({valor:value,medio:d.medio,nota:d.nota,fecha:new Date().toISOString()}); }
+      order.estado = "Entregada"; order.entregada = new Date().toISOString(); modal.classList.remove("open"); save(); renderOrders(); notify(balance(order) ? `Moto entregada. Saldo pendiente: ${cash(balance(order))}.` : "Moto entregada y pago registrado.");
+    };
+  }
+
+  function renderOrders() {
+    if (!root) return;
+    const active = data.ordenes.filter(o => o.estado !== "Entregada").length;
+    const stat = document.getElementById("active-orders-count"); if (stat) stat.textContent = `${active} órdenes activas`;
+    if (!data.ordenes.length) { root.innerHTML = '<div class="card order-empty"><b>Aún no hay motos recibidas.</b><p>Empieza registrando la entrada; luego podrás cotizar, reparar y registrar la entrega.</p><button class="btn" data-receive>＋ Recibir moto</button></div>'; return; }
+    root.innerHTML = data.ordenes.slice().reverse().map(o => {
+      const q = linkedQuote(o), used = o.repuestosUsados || [];
+      let actions = "";
+      if (o.estado === "Recibida" || o.estado === "Cotización rechazada") actions = `<button class="btn" data-order-quote="${esc(o.id)}">${o.estado === "Recibida" ? "Crear cotización" : "Crear nueva cotización"}</button>`;
+      else if (o.estado === "Autorizada") actions = `<button class="btn" data-order-state="En reparación" data-order-id="${esc(o.id)}">Iniciar reparación</button>`;
+      else if (o.estado === "En reparación" || o.estado === "Esperando repuesto") actions = `<button class="btn light" data-used-part="${esc(o.id)}">＋ Registrar repuesto usado</button>${o.estado === "En reparación" ? `<button class="btn light" data-order-state="Esperando repuesto" data-order-id="${esc(o.id)}">Esperando repuesto</button><button class="btn" data-order-state="Lista para entregar" data-order-id="${esc(o.id)}">Marcar lista para entregar</button>` : `<button class="btn light" data-order-state="En reparación" data-order-id="${esc(o.id)}">Reanudar reparación</button>`}`;
+      else if (o.estado === "Lista para entregar") actions = `<button class="btn light" data-order-whatsapp="${esc(o.id)}">Avisar por WhatsApp</button><button class="btn" data-deliver-order="${esc(o.id)}">Registrar pago y entregar</button>`;
+      else if (o.estado === "Esperando aprobación") actions = '<small>Envía la cotización por WhatsApp y actualiza su estado cuando el cliente responda.</small>';
+      const flow = states.map((s,i) => `<span class="flow-step ${s===o.estado?"current":states.indexOf(o.estado)>i?"passed":""}">${esc(s)}</span>`).join("");
+      return `<article class="card order-card"><header class="order-head"><div><span class="order-number">${esc(o.num)}</span><h2>${esc(bikeName(o.motoId))}</h2><small>${esc(o.cliente)} · recibido ${date(o.recibido.slice(0,10))}</small></div><span class="badge ${o.estado==="Entregada"?"":o.estado==="Lista para entregar"?"": "pending"}">${esc(o.estado)}</span></header><div class="order-flow">${flow}</div><div class="order-details"><p><b>Solicitud:</b> ${esc(o.motivo)}</p>${o.kilometraje!==""?`<span>Kilometraje: ${Number(o.kilometraje).toLocaleString("es-CO")} km</span>`:""}${o.combustible?`<span>Combustible: ${esc(o.combustible)}</span>`:""}${o.observaciones?`<p><b>Ingreso:</b> ${esc(o.observaciones)}</p>`:""}${q?`<p><b>Cotización:</b> ${esc(q.num)} · ${esc(q.estado)} · ${cash(total(o))}</p>`:""}${used.length?`<div class="used-parts"><b>Repuestos usados</b>${used.map(p=>`<span>${esc(p.nombre)} × ${p.cantidad}</span>`).join("")}</div>`:""}${o.estado==="Entregada"?`<p><b>Pagado:</b> ${cash(paid(o))} · <b>Saldo:</b> ${cash(balance(o))}</p>${(o.pagos||[]).map(p=>`<small>${cash(p.valor)} · ${esc(p.medio)} · ${date(p.fecha.slice(0,10))}</small>`).join("<br>")}`:""}</div><footer class="order-actions">${actions}${q?`<button class="text-button" data-print="${esc(q.id)}">Ver cotización PDF</button><button class="text-button" data-whatsapp="${esc(q.id)}">Enviar cotización</button>`:""}</footer></article>`;
+    }).join("");
+  }
+
+  function syncOrderQuotes() {
+    let changed = false;
+    for (const o of data.ordenes) {
+      const q = linkedQuote(o); if (!q) continue;
+      if (q.estado === "Aprobada" && o.estado === "Esperando aprobación") { o.estado = "Autorizada"; changed = true; }
+      if (q.estado === "Rechazada" && o.estado === "Esperando aprobación") { o.estado = "Cotización rechazada"; changed = true; }
+      if (q.estado === "Pendiente" && ["Autorizada", "En reparación"].includes(o.estado)) { o.estado = "Esperando aprobación"; changed = true; }
+    }
+    if (changed) save();
+  }
+
+  const baseRender = window.render;
+  window.render = function() { baseRender(); syncOrderQuotes(); renderOrders(); decorateQuotes(); };
+  const baseGo = window.go;
+  window.go = function(v) { baseGo(v); if (v === "ordenes") { document.getElementById("crumb").textContent = "Órdenes"; renderOrders(); } };
+  const baseTables = window.renderTables;
+  window.renderTables = function() { baseTables(); decorateQuotes(); };
+
+  function decorateQuotes() {
+    const host = document.getElementById("quotes"); if (!host) return;
+    for (const q of data.cotizaciones) {
+      const card = [...host.querySelectorAll(".quote-fold")].find(d => d.querySelector("summary")?.textContent.includes(q.num));
+      if (!card) continue;
+      const content = card.querySelector(".quote-content"); if (!content) continue;
+      const old = content.querySelector("[data-create-order]"); if (old) old.remove();
+      content.querySelector(".linked-order-note")?.remove();
+      const order = data.ordenes.find(o => o.cotizacionId === q.id || o.id === q.ordenId);
+      if (order) {
+        const info = document.createElement("small"); info.className="linked-order-note"; info.textContent=`Orden vinculada: ${order.num} · ${order.estado}`; content.insertBefore(info, content.querySelector(".quote-actions"));
+        content.querySelector("[data-deliver]")?.remove();
+        const delivered=[...content.querySelectorAll("[data-status] option")].find(option=>option.textContent==="Entregada"); if(delivered)delivered.disabled=true;
+      }
+      else if (q.estado === "Aprobada") { const b = document.createElement("button"); b.className="text-button"; b.dataset.createOrder=q.id; b.textContent="Convertir en orden de trabajo"; content.querySelector(".quote-actions")?.prepend(b); }
+    }
+  }
+
+  root.addEventListener("click", e => {
+    const receive = e.target.closest("[data-receive]"); if (receive) return receiveForm();
+    const quote = e.target.closest("[data-order-quote]"); if (quote) return quoteFromOrder(quote.dataset.orderQuote);
+    const state = e.target.closest("[data-order-state]"); if (state) { const o=findOrder(state.dataset.orderId); if(o){o.estado=state.dataset.orderState;save();renderOrders();notify(`${o.num}: ${o.estado}.`);} return; }
+    const part = e.target.closest("[data-used-part]"); if (part) return addPartForm(part.dataset.usedPart);
+    const deliver = e.target.closest("[data-deliver-order]"); if (deliver) return deliveryForm(deliver.dataset.deliverOrder);
+    const whatsApp = e.target.closest("[data-order-whatsapp]"); if (whatsApp) { const o=findOrder(whatsApp.dataset.orderWhatsapp), phone=String(o?.telefono||"").replace(/\D/g,""); if(!phone){notify("Agrega el teléfono del cliente en la ficha de la moto para enviar el aviso.");return;} const full=phone.length===10?"57"+phone:phone, text=`Hola ${o.cliente}, tu moto ${bikeName(o.motoId)} ya está lista para entregar en J Biker.`; window.open(`https://wa.me/${full}?text=${encodeURIComponent(text)}`,"_blank","noopener"); }
+  });
+  document.addEventListener("click", e => { const create=e.target.closest("[data-create-order]"); if(create) createOrderFromQuote(create.dataset.createOrder); });
+  root.addEventListener("change", e => {
+    const select=e.target.closest("[data-order-change]"); if(select){const o=findOrder(select.dataset.orderChange); if(o){o.estado=select.value;save();renderOrders();}}
+  });
+  renderOrders(); decorateQuotes();
+})();
+
