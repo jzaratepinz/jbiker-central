@@ -12,6 +12,14 @@
   data.movimientosInventario = Array.isArray(data.movimientosInventario)
     ? data.movimientosInventario
     : [];
+  data.serviciosFrecuentes = Array.isArray(data.serviciosFrecuentes) && data.serviciosFrecuentes.length
+    ? data.serviciosFrecuentes
+    : [
+        { nombre: "Cambio de aceite", tipo: "mano_obra", conceptos: [{ concepto: "Servicio cambio de aceite", tipo: "mano_obra", cantidad: 1, valor: 0 }, { concepto: "Aceite 10W-40", tipo: "repuesto", cantidad: 1, valor: 0 }] },
+        { nombre: "Mantenimiento preventivo", tipo: "mano_obra", conceptos: [{ concepto: "Mano de obra mantenimiento preventivo", tipo: "mano_obra", cantidad: 1, valor: 0 }, { concepto: "Filtro de aceite", tipo: "repuesto", cantidad: 1, valor: 0 }] },
+        { nombre: "Kit de arrastre", tipo: "mano_obra", conceptos: [{ concepto: "Instalación kit de arrastre", tipo: "mano_obra", cantidad: 1, valor: 0 }, { concepto: "Kit de arrastre", tipo: "repuesto", cantidad: 1, valor: 0 }] },
+        { nombre: "Revisión de frenos", tipo: "mano_obra", conceptos: [{ concepto: "Inspección y ajuste de frenos", tipo: "mano_obra", cantidad: 1, valor: 0 }] },
+      ];
 
   const esc = escapeHtml;
   const $ = (selector, parent = document) => parent.querySelector(selector);
@@ -114,43 +122,44 @@
     showForm(
       "Registrar compra de repuestos",
       `<div class="field wide"><label for="purchase-part">Repuesto *</label><select id="purchase-part" name="parteId" required>${options}</select></div>
-       <div class="field"><label for="purchase-qty">Unidades recibidas *</label><input id="purchase-qty" name="cantidad" type="number" min="1" step="1" value="1" required></div>
+       <div class="field"><label for="purchase-qty">Unidades *</label><input id="purchase-qty" name="cantidad" type="number" min="1" step="1" value="1" required></div>
        <div class="field"><label for="purchase-cost">Costo unitario (COP) *</label><input id="purchase-cost" name="costo" type="number" min="0" step="1" required></div>
        <div class="field"><label for="purchase-date">Fecha *</label><input id="purchase-date" name="fecha" type="date" value="${today()}" required></div>
-       <div class="field"><label for="purchase-supplier">Proveedor</label><input id="purchase-supplier" name="proveedor" maxlength="100"></div>`,
+       <div class="field"><label for="purchase-supplier">Proveedor</label><input id="purchase-supplier" name="proveedor" maxlength="100"></div>
+       <div class="field"><label for="purchase-status">Estado *</label><select id="purchase-status" name="estado"><option>Recibido</option><option>Pedido al proveedor</option></select></div>
+       <div class="field"><label for="purchase-eta">Llegada estimada</label><input id="purchase-eta" name="llegadaEstimada" type="date"></div>`,
       (formData) => {
         const purchase = Object.fromEntries(formData);
         const part = data.partes.find((item) => item.id === purchase.parteId);
         const quantity = Number(purchase.cantidad);
         const unitCost = Number(purchase.costo);
         if (!part || quantity < 1 || unitCost < 0) return;
-        const oldQuantity = Number(part.stock) || 0;
-        const oldCost = Number(part.costoPromedio) || 0;
-        part.costoPromedio = Math.round(
-          (oldQuantity * oldCost + quantity * unitCost) / (oldQuantity + quantity),
-        );
-        part.stock = oldQuantity + quantity;
         purchase.id = crypto.randomUUID();
         purchase.cantidad = quantity;
         purchase.costo = unitCost;
         purchase.total = quantity * unitCost;
         data.compras.push(purchase);
-        data.movimientosInventario.push({
-          id: crypto.randomUUID(),
-          parteId: part.id,
-          nombre: part.nombre,
-          tipo: "Compra",
-          cantidad: quantity,
-          fecha: new Date().toISOString(),
-          detalle: purchase.proveedor ? `Proveedor: ${purchase.proveedor}` : "Compra registrada",
-        });
+        if (purchase.estado === "Recibido") receivePurchase(purchase, part);
         save();
         closeModal();
         render();
         renderOperations();
-        notify(`${quantity} unidades agregadas al inventario.`);
+        notify(purchase.estado === "Recibido" ? `${quantity} unidades agregadas al inventario.` : "Pedido guardado como pendiente; aún no suma existencias.");
       },
     );
+  }
+
+  /** Applies inventory and weighted cost only when a supplier order arrives. */
+  function receivePurchase(purchase, part) {
+    if (!purchase || !part || purchase.estado === "Recibido" && purchase.recibido) return;
+    const oldQuantity = Number(part.stock) || 0;
+    const oldCost = Number(part.costoPromedio) || 0;
+    const quantity = Number(purchase.cantidad) || 0;
+    part.costoPromedio = Math.round((oldQuantity * oldCost + quantity * Number(purchase.costo || 0)) / Math.max(1, oldQuantity + quantity));
+    part.stock = oldQuantity + quantity;
+    purchase.estado = "Recibido";
+    purchase.recibido = new Date().toISOString();
+    data.movimientosInventario.push({ id: crypto.randomUUID(), parteId: part.id, nombre: part.nombre, tipo: "Compra", cantidad: quantity, fecha: purchase.recibido, detalle: purchase.proveedor ? `Proveedor: ${purchase.proveedor}` : "Compra recibida" });
   }
 
   /** Displays local export/import tools for a portable backup of all records. */
@@ -273,14 +282,26 @@
     if (!host) return;
     const paid = (data.ordenes || []).flatMap((order) => order.pagos || []).reduce((sum, payment) => sum + Number(payment.valor || 0), 0);
     const expenses = data.gastos.reduce((sum, item) => sum + Number(item.valor || 0), 0);
-    const purchases = data.compras.reduce((sum, item) => sum + Number(item.total || 0), 0);
+    const receivedPurchases = data.compras.filter((item) => item.estado !== "Pedido al proveedor");
+    const purchases = receivedPurchases.reduce((sum, item) => sum + Number(item.total || 0), 0);
+    const pendingPurchases = data.compras.filter((item) => item.estado === "Pedido al proveedor");
     const balance = paid - expenses - purchases;
+    const laborRevenue = (data.ordenes || []).reduce((sum, order) => {
+      const quote = data.cotizaciones.find((item) => item.id === order.cotizacionId || item.ordenId === order.id);
+      return sum + (quote?.lineas || []).filter((line) => line.tipo === "mano_obra").reduce((subtotal, line) => subtotal + Number(line.cantidad || 1) * Number(line.valor || 0), 0);
+    }, 0);
+    const partsCost = (data.ordenes || []).flatMap((order) => order.repuestosUsados || []).reduce((sum, part) => sum + Number(part.costoUnitario || 0) * Number(part.cantidad || 0), 0);
+    const commissions = (data.ordenes || []).reduce((sum, order) => {
+      const quote = data.cotizaciones.find((item) => item.id === order.cotizacionId || item.ordenId === order.id);
+      const labor = (quote?.lineas || []).filter((line) => line.tipo === "mano_obra").reduce((subtotal, line) => subtotal + Number(line.cantidad || 1) * Number(line.valor || 0), 0);
+      return sum + labor * Number(order.comisionPct || 0) / 100;
+    }, 0);
     const recent = [
       ...data.gastos.map((item) => ({ fecha: item.fecha, tipo: "Gasto", detalle: `${item.categoria} · ${item.detalle}`, valor: -Number(item.valor || 0) })),
-      ...data.compras.map((item) => ({ fecha: item.fecha, tipo: "Compra", detalle: `${data.partes.find((part) => part.id === item.parteId)?.nombre || "Repuesto"}${item.proveedor ? ` · ${item.proveedor}` : ""}`, valor: -Number(item.total || 0) })),
+      ...receivedPurchases.map((item) => ({ fecha: item.recibido || item.fecha, tipo: "Compra recibida", detalle: `${data.partes.find((part) => part.id === item.parteId)?.nombre || "Repuesto"}${item.proveedor ? ` · ${item.proveedor}` : ""}`, valor: -Number(item.total || 0) })),
       ...(data.ordenes || []).flatMap((order) => (order.pagos || []).map((payment) => ({ fecha: payment.fecha, tipo: "Pago recibido", detalle: `${order.num} · ${order.cliente} · ${payment.medio}`, valor: Number(payment.valor || 0) }))),
     ].sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
-    host.innerHTML = `<div class="ops-stats"><article class="stat"><label>Pagos recibidos</label><b>${cash(paid)}</b></article><article class="stat"><label>Gastos registrados</label><b>${cash(expenses)}</b></article><article class="stat"><label>Compras de inventario</label><b>${cash(purchases)}</b></article><article class="stat"><label>Flujo neto registrado</label><b>${cash(balance)}</b></article></div><p class="local-data-note">Resumen de cobros, gastos y compras registrados aquí; no reemplaza la contabilidad ni se sincroniza entre dispositivos.</p><div class="ops-actions"><button class="btn" data-expense>＋ Registrar gasto</button><button class="btn light" data-purchase>＋ Registrar compra</button><button class="btn light" data-backup>Respaldo de datos</button></div><article class="card ops-table-wrap"><h2>Movimientos recientes</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Valor</th></tr></thead><tbody>${recent.map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.tipo)}</td><td>${esc(item.detalle)}</td><td>${item.valor < 0 ? "−" : ""}${cash(Math.abs(item.valor))}</td></tr>`).join("") || '<tr><td colspan="4">Sin movimientos.</td></tr>'}</tbody></table></div></article><article class="card ops-table-wrap"><h2>Movimientos de inventario</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Repuesto</th><th>Movimiento</th><th>Unidades</th><th>Detalle</th></tr></thead><tbody>${data.movimientosInventario.slice().reverse().slice(0, 40).map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.nombre)}</td><td>${esc(item.tipo)}</td><td>${item.tipo === "Consumo" ? "−" : "+"}${Number(item.cantidad || 0)}</td><td>${esc(item.detalle || "")}</td></tr>`).join("") || '<tr><td colspan="5">Sin movimientos de inventario registrados.</td></tr>'}</tbody></table></div></article>`;
+    host.innerHTML = `<div class="ops-stats"><article class="stat"><label>Pagos recibidos</label><b>${cash(paid)}</b></article><article class="stat"><label>Gastos registrados</label><b>${cash(expenses)}</b></article><article class="stat"><label>Compras recibidas</label><b>${cash(purchases)}</b></article><article class="stat"><label>Flujo neto registrado</label><b>${cash(balance)}</b></article><article class="stat"><label>Mano de obra cotizada</label><b>${cash(laborRevenue)}</b></article><article class="stat"><label>Comisiones estimadas</label><b>${cash(commissions)}</b></article><article class="stat"><label>Costo de repuestos usados</label><b>${cash(partsCost)}</b></article></div><p class="local-data-note">Mano de obra se calcula desde conceptos clasificados en cotizaciones. Comisiones solo se estiman cuando la orden tiene un porcentaje asignado. Los reportes son operativos, no contables ni fiscales.</p><div class="ops-actions"><button class="btn" data-expense>＋ Registrar gasto</button><button class="btn light" data-purchase>＋ Registrar compra o pedido</button><button class="btn light" data-backup>Respaldo de datos</button></div>${pendingPurchases.length ? `<article class="card ops-table-wrap"><h2>Pedidos de repuestos pendientes</h2><div class="table"><table><thead><tr><th>Repuesto</th><th>Cantidad</th><th>Proveedor</th><th>Llegada estimada</th><th>Total</th><th>Acción</th></tr></thead><tbody>${pendingPurchases.map((item) => `<tr><td>${esc(data.partes.find((part) => part.id === item.parteId)?.nombre || "Repuesto")}</td><td>${Number(item.cantidad)}</td><td>${esc(item.proveedor || "—")}</td><td>${esc(item.llegadaEstimada || "—")}</td><td>${cash(item.total)}</td><td><button class="text-button" data-receive-purchase="${esc(item.id)}">Marcar recibido</button></td></tr>`).join("")}</tbody></table></div></article>` : ""}<article class="card ops-table-wrap"><h2>Movimientos recientes</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Valor</th></tr></thead><tbody>${recent.map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.tipo)}</td><td>${esc(item.detalle)}</td><td>${item.valor < 0 ? "−" : ""}${cash(Math.abs(item.valor))}</td></tr>`).join("") || '<tr><td colspan="4">Sin movimientos.</td></tr>'}</tbody></table></div></article><article class="card ops-table-wrap"><h2>Movimientos de inventario</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Repuesto</th><th>Movimiento</th><th>Unidades</th><th>Detalle</th></tr></thead><tbody>${data.movimientosInventario.slice().reverse().slice(0, 40).map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.nombre)}</td><td>${esc(item.tipo)}</td><td>${item.tipo === "Consumo" ? "−" : "+"}${Number(item.cantidad || 0)}</td><td>${esc(item.detalle || "")}</td></tr>`).join("") || '<tr><td colspan="5">Sin movimientos de inventario registrados.</td></tr>'}</tbody></table></div></article>`;
   }
 
   /** Renders a stage summary that opens the existing orders list filtered by state. */
@@ -338,7 +359,7 @@
   function exportCsv() {
     const rows = [["Fecha", "Tipo", "Detalle", "Valor"]];
     for (const item of data.gastos) rows.push([item.fecha, `Gasto: ${item.categoria}`, item.detalle, -Number(item.valor || 0)]);
-    for (const item of data.compras) rows.push([item.fecha, "Compra", `${item.proveedor || ""} ${data.partes.find((part) => part.id === item.parteId)?.nombre || ""}`.trim(), -Number(item.total || 0)]);
+    for (const item of data.compras.filter((purchase) => purchase.estado !== "Pedido al proveedor")) rows.push([item.recibido || item.fecha, "Compra", `${item.proveedor || ""} ${data.partes.find((part) => part.id === item.parteId)?.nombre || ""}`.trim(), -Number(item.total || 0)]);
     for (const order of data.ordenes || []) for (const payment of order.pagos || []) rows.push([payment.fecha, "Pago recibido", `${order.num} ${order.cliente} ${payment.medio}`, Number(payment.valor || 0)]);
     const csv = rows.map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
@@ -373,6 +394,13 @@
     if (target.closest("[data-purchase]")) return purchaseForm();
     if (target.closest("[data-backup]")) return backupForm();
     if (target.closest("[data-export-csv]")) return exportCsv();
+    const receivedPurchase = target.closest("[data-receive-purchase]");
+    if (receivedPurchase) {
+      const purchase = data.compras.find((item) => item.id === receivedPurchase.dataset.receivePurchase);
+      const part = data.partes.find((item) => item.id === purchase?.parteId);
+      if (purchase && part) { receivePurchase(purchase, part); save(); render(); renderOperations(); notify("Compra recibida y existencias actualizadas."); }
+      return;
+    }
     const approval = target.closest("[data-request-approval]");
     if (approval) return requestQuoteApproval(approval.dataset.requestApproval);
     const receiveAppointment = target.closest("[data-receive-appointment]");
