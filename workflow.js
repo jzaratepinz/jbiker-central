@@ -149,14 +149,13 @@
   }
 
   root.addEventListener("click", e => {
-    const receive = e.target.closest("[data-receive]"); if (receive) return receiveForm();
     const quote = e.target.closest("[data-order-quote]"); if (quote) return quoteFromOrder(quote.dataset.orderQuote);
     const state = e.target.closest("[data-order-state]"); if (state) { const o=findOrder(state.dataset.orderId); if(o){o.estado=state.dataset.orderState;save();renderOrders();notify(`${o.num}: ${o.estado}.`);} return; }
     const part = e.target.closest("[data-used-part]"); if (part) return addPartForm(part.dataset.usedPart);
     const deliver = e.target.closest("[data-deliver-order]"); if (deliver) return deliveryForm(deliver.dataset.deliverOrder);
     const whatsApp = e.target.closest("[data-order-whatsapp]"); if (whatsApp) { const o=findOrder(whatsApp.dataset.orderWhatsapp), phone=String(o?.telefono||"").replace(/\D/g,""); if(!phone){notify("Agrega el teléfono del cliente en la ficha de la moto para enviar el aviso.");return;} const full=phone.length===10?"57"+phone:phone, text=`Hola ${o.cliente}, tu moto ${bikeName(o.motoId)} ya está lista para entregar en J Biker.`; window.open(`https://wa.me/${full}?text=${encodeURIComponent(text)}`,"_blank","noopener"); }
   });
-  document.addEventListener("click", e => { const create=e.target.closest("[data-create-order]"); if(create) createOrderFromQuote(create.dataset.createOrder); });
+  document.addEventListener("click", e => { const receive=e.target.closest("[data-receive]"); if(receive)return receiveForm(); const create=e.target.closest("[data-create-order]"); if(create) createOrderFromQuote(create.dataset.createOrder); });
   root.addEventListener("change", e => {
     const select=e.target.closest("[data-order-change]"); if(select){const o=findOrder(select.dataset.orderChange); if(o){o.estado=select.value;save();renderOrders();}}
   });
