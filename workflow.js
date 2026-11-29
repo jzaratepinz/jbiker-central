@@ -25,19 +25,33 @@
     return `OT-${String(n).padStart(3, "0")}`;
   }
 
+  async function compressPhoto(file) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+    return canvas.toDataURL("image/jpeg", .58);
+  }
+
   function receiveForm() {
     if (!data.motos.length) { notify("Primero registra una moto para abrir la recepción."); go("motos"); return; }
     title.textContent = "Recibir moto";
     form.className = "form";
-    form.innerHTML = '<div class="field wide"><label for="receive-bike">Moto y placa *</label><select id="receive-bike" name="motoId" required><option value="">Selecciona una moto</option>' + data.motos.map(m => `<option value="${esc(m.id)}">${esc(bikeName(m.id))}</option>`).join("") + '</select></div><div class="field"><label for="receive-km">Kilometraje</label><input id="receive-km" name="kilometraje" type="number" min="0" step="1" placeholder="Ej. 24500"></div><div class="field"><label for="receive-fuel">Nivel de combustible</label><select id="receive-fuel" name="combustible"><option value="">No registrado</option><option>Reserva</option><option>1/4</option><option>1/2</option><option>3/4</option><option>Lleno</option></select></div><div class="field wide"><label for="receive-reason">Motivo de ingreso / solicitud del cliente *</label><textarea id="receive-reason" name="motivo" rows="3" maxlength="500" required placeholder="Describe qué necesita revisar o reparar"></textarea></div><div class="field wide"><label for="receive-condition">Estado visible, accesorios u observaciones</label><textarea id="receive-condition" name="observaciones" rows="3" maxlength="500" placeholder="Rayones, espejos, casco u otros elementos que deja el cliente"></textarea></div><div class="field wide"><small>La recepción crea una orden inicial. Las fotos de ingreso y la firma se pueden agregar en una etapa posterior.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Crear recepción</button></div>';
+    form.innerHTML = '<div class="field wide"><label for="receive-bike">Moto y placa *</label><select id="receive-bike" name="motoId" required><option value="">Selecciona una moto</option>' + data.motos.map(m => `<option value="${esc(m.id)}">${esc(bikeName(m.id))}</option>`).join("") + '</select></div><div class="field"><label for="receive-km">Kilometraje</label><input id="receive-km" name="kilometraje" type="number" min="0" step="1" placeholder="Ej. 24500"></div><div class="field"><label for="receive-fuel">Nivel de combustible</label><select id="receive-fuel" name="combustible"><option value="">No registrado</option><option>Reserva</option><option>1/4</option><option>1/2</option><option>3/4</option><option>Lleno</option></select></div><div class="field wide"><label for="receive-tech">Mecánico asignado (opcional)</label><input id="receive-tech" name="tecnico" maxlength="80" placeholder="Nombre del mecánico"></div><div class="field wide"><label for="receive-reason">Motivo de ingreso / solicitud del cliente *</label><textarea id="receive-reason" name="motivo" rows="3" maxlength="500" required placeholder="Describe qué necesita revisar o reparar"></textarea></div><div class="field wide"><label for="receive-condition">Estado visible, accesorios u observaciones</label><textarea id="receive-condition" name="observaciones" rows="3" maxlength="500" placeholder="Rayones, espejos, casco u otros elementos que deja el cliente"></textarea></div><div class="field wide"><label for="receive-photos">Fotos del estado de ingreso (opcional, máximo 3)</label><input id="receive-photos" type="file" accept="image/*" capture="environment" multiple><small id="receive-photo-note">Las fotos se reducen y guardan junto con esta orden en este dispositivo.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Crear recepción</button></div>';
     modal.classList.add("open");
     document.getElementById("cancel").onclick = () => modal.classList.remove("open");
-    form.onsubmit = e => {
+    const photoInput=document.getElementById("receive-photos");
+    photoInput.onchange=()=>{const files=[...photoInput.files];document.getElementById("receive-photo-note").textContent=files.length>3?"Puedes adjuntar hasta 3 fotos.":`${files.length} foto${files.length===1?"":"s"} seleccionada${files.length===1?"":"s"}.`};
+    form.onsubmit = async e => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(form));
+      const files=[...photoInput.files]; if(files.length>3||files.some(f=>!f.type.startsWith("image/")||f.size>12*1024*1024)){notify("Adjunta hasta 3 fotos de máximo 12 MB cada una.");return;}
       const m = getMoto(d.motoId);
-      const order = {id: crypto.randomUUID(), num: nextNumber(), motoId: d.motoId, cliente: m?.cliente || "", telefono: m?.telefono || "", recibido: new Date().toISOString(), kilometraje: d.kilometraje ? Number(d.kilometraje) : "", combustible: d.combustible, motivo: d.motivo.trim(), observaciones: d.observaciones.trim(), estado: "Recibida", pagos: [], repuestosUsados: []};
-      data.ordenes.push(order); save(); modal.classList.remove("open"); go("ordenes"); renderOrders(); notify(`${order.num} creada.`);
+      const order = {id: crypto.randomUUID(), num: nextNumber(), motoId: d.motoId, cliente: m?.cliente || "", telefono: m?.telefono || "", recibido: new Date().toISOString(), kilometraje: d.kilometraje ? Number(d.kilometraje) : "", combustible: d.combustible, tecnico:d.tecnico.trim(), motivo: d.motivo.trim(), observaciones: d.observaciones.trim(), estado: "Recibida", pagos: [], repuestosUsados: []};
+      try { order.fotos=await Promise.all(files.map(compressPhoto)); data.ordenes.push(order); save(); }
+      catch { data.ordenes=data.ordenes.filter(o=>o.id!==order.id); notify("No se pudieron guardar las fotos. Reduce la cantidad o tamaño e inténtalo de nuevo."); return; }
+      modal.classList.remove("open"); go("ordenes"); renderOrders(); notify(`${order.num} creada.`);
     };
   }
 
@@ -81,6 +95,15 @@
     };
   }
 
+  function diagnosisForm(id) {
+    const order=findOrder(id); if(!order)return;
+    title.textContent=`Diagnóstico y trabajo · ${order.num}`; form.className="form";
+    form.innerHTML=`<div class="field wide"><label for="diagnosis">Diagnóstico *</label><textarea id="diagnosis" name="diagnostico" rows="3" maxlength="600" required placeholder="Hallazgo técnico de la revisión"></textarea></div><div class="field wide"><label for="work-done">Trabajo por realizar o realizado *</label><textarea id="work-done" name="trabajo" rows="3" maxlength="600" required placeholder="Describe las tareas autorizadas"></textarea></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar diagnóstico</button></div>`;
+    form.elements.namedItem("diagnostico").value=order.diagnostico||""; form.elements.namedItem("trabajo").value=order.trabajo||"";
+    modal.classList.add("open"); document.getElementById("cancel").onclick=()=>modal.classList.remove("open");
+    form.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));order.diagnostico=d.diagnostico.trim();order.trabajo=d.trabajo.trim();modal.classList.remove("open");save();renderOrders();notify("Diagnóstico y trabajo guardados.");};
+  }
+
   function deliveryForm(id) {
     const order = findOrder(id); if (!order) return;
     title.textContent = `Entrega y pago · ${order.num}`; form.className = "form";
@@ -104,11 +127,11 @@
       let actions = "";
       if (o.estado === "Recibida" || o.estado === "Cotización rechazada") actions = `<button class="btn" data-order-quote="${esc(o.id)}">${o.estado === "Recibida" ? "Crear cotización" : "Crear nueva cotización"}</button>`;
       else if (o.estado === "Autorizada") actions = `<button class="btn" data-order-state="En reparación" data-order-id="${esc(o.id)}">Iniciar reparación</button>`;
-      else if (o.estado === "En reparación" || o.estado === "Esperando repuesto") actions = `<button class="btn light" data-used-part="${esc(o.id)}">＋ Registrar repuesto usado</button>${o.estado === "En reparación" ? `<button class="btn light" data-order-state="Esperando repuesto" data-order-id="${esc(o.id)}">Esperando repuesto</button><button class="btn" data-order-state="Lista para entregar" data-order-id="${esc(o.id)}">Marcar lista para entregar</button>` : `<button class="btn light" data-order-state="En reparación" data-order-id="${esc(o.id)}">Reanudar reparación</button>`}`;
+      else if (o.estado === "En reparación" || o.estado === "Esperando repuesto") actions = `<button class="btn light" data-order-diagnosis="${esc(o.id)}">${o.diagnostico?"Editar diagnóstico":"＋ Registrar diagnóstico"}</button><button class="btn light" data-used-part="${esc(o.id)}">＋ Registrar repuesto usado</button>${o.estado === "En reparación" ? `<button class="btn light" data-order-state="Esperando repuesto" data-order-id="${esc(o.id)}">Esperando repuesto</button><button class="btn" data-order-state="Lista para entregar" data-order-id="${esc(o.id)}">Marcar lista para entregar</button>` : `<button class="btn light" data-order-state="En reparación" data-order-id="${esc(o.id)}">Reanudar reparación</button>`}`;
       else if (o.estado === "Lista para entregar") actions = `<button class="btn light" data-order-whatsapp="${esc(o.id)}">Avisar por WhatsApp</button><button class="btn" data-deliver-order="${esc(o.id)}">Registrar pago y entregar</button>`;
       else if (o.estado === "Esperando aprobación") actions = '<small>Envía la cotización por WhatsApp y actualiza su estado cuando el cliente responda.</small>';
       const flow = states.map((s,i) => `<span class="flow-step ${s===o.estado?"current":states.indexOf(o.estado)>i?"passed":""}">${esc(s)}</span>`).join("");
-      return `<article class="card order-card"><header class="order-head"><div><span class="order-number">${esc(o.num)}</span><h2>${esc(bikeName(o.motoId))}</h2><small>${esc(o.cliente)} · recibido ${date(o.recibido.slice(0,10))}</small></div><span class="badge ${o.estado==="Entregada"?"":o.estado==="Lista para entregar"?"": "pending"}">${esc(o.estado)}</span></header><div class="order-flow">${flow}</div><div class="order-details"><p><b>Solicitud:</b> ${esc(o.motivo)}</p>${o.kilometraje!==""?`<span>Kilometraje: ${Number(o.kilometraje).toLocaleString("es-CO")} km</span>`:""}${o.combustible?`<span>Combustible: ${esc(o.combustible)}</span>`:""}${o.observaciones?`<p><b>Ingreso:</b> ${esc(o.observaciones)}</p>`:""}${q?`<p><b>Cotización:</b> ${esc(q.num)} · ${esc(q.estado)} · ${cash(total(o))}</p>`:""}${used.length?`<div class="used-parts"><b>Repuestos usados</b>${used.map(p=>`<span>${esc(p.nombre)} × ${p.cantidad}</span>`).join("")}</div>`:""}${o.estado==="Entregada"?`<p><b>Pagado:</b> ${cash(paid(o))} · <b>Saldo:</b> ${cash(balance(o))}</p>${(o.pagos||[]).map(p=>`<small>${cash(p.valor)} · ${esc(p.medio)} · ${date(p.fecha.slice(0,10))}</small>`).join("<br>")}`:""}</div><footer class="order-actions">${actions}${q?`<button class="text-button" data-print="${esc(q.id)}">Ver cotización PDF</button><button class="text-button" data-whatsapp="${esc(q.id)}">Enviar cotización</button>`:""}</footer></article>`;
+      return `<article class="card order-card"><header class="order-head"><div><span class="order-number">${esc(o.num)}</span><h2>${esc(bikeName(o.motoId))}</h2><small>${esc(o.cliente)} · recibido ${date(o.recibido.slice(0,10))}</small></div><span class="badge ${o.estado==="Entregada"?"":o.estado==="Lista para entregar"?"": "pending"}">${esc(o.estado)}</span></header><div class="order-flow">${flow}</div><div class="order-details"><p><b>Solicitud:</b> ${esc(o.motivo)}</p>${o.tecnico?`<p><b>Mecánico:</b> ${esc(o.tecnico)}</p>`:""}${o.kilometraje!==""?`<span>Kilometraje: ${Number(o.kilometraje).toLocaleString("es-CO")} km</span>`:""}${o.combustible?`<span>Combustible: ${esc(o.combustible)}</span>`:""}${o.observaciones?`<p><b>Ingreso:</b> ${esc(o.observaciones)}</p>`:""}${o.diagnostico?`<p><b>Diagnóstico:</b> ${esc(o.diagnostico)}</p><p><b>Trabajo:</b> ${esc(o.trabajo||"")}</p>`:""}${o.fotos?.length?`<div class="order-photos">${o.fotos.map((src,i)=>`<img src="${esc(src)}" alt="Foto ${i+1} del ingreso de ${esc(o.num)}">`).join("")}</div>`:""}${q?`<p><b>Cotización:</b> ${esc(q.num)} · ${esc(q.estado)} · ${cash(total(o))}</p>`:""}${used.length?`<div class="used-parts"><b>Repuestos usados</b>${used.map(p=>`<span>${esc(p.nombre)} × ${p.cantidad}</span>`).join("")}</div>`:""}${o.estado==="Entregada"?`<p><b>Pagado:</b> ${cash(paid(o))} · <b>Saldo:</b> ${cash(balance(o))}</p>${(o.pagos||[]).map(p=>`<small>${cash(p.valor)} · ${esc(p.medio)} · ${date(p.fecha.slice(0,10))}</small>`).join("<br>")}`:""}</div><footer class="order-actions">${actions}${q?`<button class="text-button" data-print="${esc(q.id)}">Ver cotización PDF</button><button class="text-button" data-whatsapp="${esc(q.id)}">Enviar cotización</button>`:""}</footer></article>`;
     }).join("");
   }
 
@@ -150,7 +173,8 @@
 
   root.addEventListener("click", e => {
     const quote = e.target.closest("[data-order-quote]"); if (quote) return quoteFromOrder(quote.dataset.orderQuote);
-    const state = e.target.closest("[data-order-state]"); if (state) { const o=findOrder(state.dataset.orderId); if(o){o.estado=state.dataset.orderState;save();renderOrders();notify(`${o.num}: ${o.estado}.`);} return; }
+    const state = e.target.closest("[data-order-state]"); if (state) { const o=findOrder(state.dataset.orderId); if(o){if(state.dataset.orderState==="Lista para entregar"&&(!o.diagnostico||!o.trabajo)){notify("Registra primero el diagnóstico y el trabajo realizado.");return;}o.estado=state.dataset.orderState;save();renderOrders();notify(`${o.num}: ${o.estado}.`);} return; }
+    const diagnosis = e.target.closest("[data-order-diagnosis]"); if(diagnosis)return diagnosisForm(diagnosis.dataset.orderDiagnosis);
     const part = e.target.closest("[data-used-part]"); if (part) return addPartForm(part.dataset.usedPart);
     const deliver = e.target.closest("[data-deliver-order]"); if (deliver) return deliveryForm(deliver.dataset.deliverOrder);
     const whatsApp = e.target.closest("[data-order-whatsapp]"); if (whatsApp) { const o=findOrder(whatsApp.dataset.orderWhatsapp), phone=String(o?.telefono||"").replace(/\D/g,""); if(!phone){notify("Agrega el teléfono del cliente en la ficha de la moto para enviar el aviso.");return;} const full=phone.length===10?"57"+phone:phone, text=`Hola ${o.cliente}, tu moto ${bikeName(o.motoId)} ya está lista para entregar en J Biker.`; window.open(`https://wa.me/${full}?text=${encodeURIComponent(text)}`,"_blank","noopener"); }
