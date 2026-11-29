@@ -24,3 +24,6 @@ Desde una cotización se puede generar el PDF y compartirlo con el menú nativo 
 ## Lectura de tarjeta
 La lectura de texto e intento de código se realizan en el dispositivo. La primera vez se necesita conexión para cargar las librerías de lectura en español; la foto no se envía al servidor. El administrador debe revisar los datos reconocidos y confirmar el guardado. El teléfono se ingresa manualmente.
 
+## Registro de motos
+Los datos requeridos para guardar son propietario, teléfono, placa, marca, línea y año. Cilindraje, color, servicio, motor y chasis se pueden revisar o completar si la tarjeta o la foto no los reconoce. Cada moto se puede editar desde la lista.
+
