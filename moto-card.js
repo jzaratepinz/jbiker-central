@@ -70,7 +70,7 @@
     take("placa","PLACA",1);take("marca","MARCA",2);take("linea","LINEA",4);
     let year=extractSection(clean,"MODELO").match(/\b(?:19|20)\d{2}\b/);if(year)out.modelo=year[0];
     let cc=extractSection(clean,"CILINDRADA").match(/\b\d{2,4}\b/);if(cc)out.cilindraje=cc[0];
-    take("color","COLOR",2);take("clase","CLASE\s+DE\s+VEHICULO",3);take("servicio","SERVICIO",2);take("combustible","COMBUSTIBLE",2);
+    take("color","COLOR",2);take("clase","CLASE\\s+DE\\s+VEHICULO",3);take("servicio","SERVICIO",2);take("combustible","COMBUSTIBLE",2);
     let capacity=extractSection(clean,"CAPACIDAD").match(/\b\d{1,2}\b/);if(capacity)out.capacidad=capacity[0];
     let owner=extractSection(clean,"PROPIETARIO").replace(/^(?:APELLIDO\w*\s*(?:\(\s*S\s*\))?\s*Y\s*NOMBRE\w*\s*(?:\(\s*S\s*\))?\s*)/,"");owner=firstWords(owner,7);if(owner.length>4)out.cliente=owner;
     let motor=extractSection(clean,"NUMERO\s+DE\s+MOTOR").match(/[A-Z0-9-]{5,24}/);if(motor)out.motor=motor[0];
@@ -78,7 +78,7 @@
     Object.keys(out).forEach(k=>{if(!out[k])delete out[k]});return out;
   }
   async function loadImageCanvas(file){
-    const bitmap=await createImageBitmap(file);const scale=Math.min(1,2000/Math.max(bitmap.width,bitmap.height));
+    const bitmap=await createImageBitmap(file);const scale=Math.min(1.7,2400/Math.max(bitmap.width,bitmap.height));
     const canvas=document.createElement("canvas");canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
     const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.filter="grayscale(1) contrast(1.18)";ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();return canvas;
   }
@@ -102,7 +102,7 @@
       if(!window.Tesseract?.createWorker)throw new Error("No se pudo iniciar el lector de texto");
       worker=await window.Tesseract.createWorker("spa",1,{logger:m=>{if(m.status==="recognizing text")setReadStatus(form,"Leyendo tarjeta… "+Math.round((m.progress||0)*100)+"%")}});
       await worker.setParameters({tessedit_pageseg_mode:"11",preserve_interword_spaces:"1"});
-      for(const [label,file] of [["frente",front],["reverso",back]])if(file){setReadStatus(form,"Leyendo "+label+" de la tarjeta…");const canvas=await loadImageCanvas(file);const result=await worker.recognize(canvas);chunks.push(result.data.text||"")}
+      for(const [label,file] of [["frente",front],["reverso",back]])if(file){setReadStatus(form,"Leyendo "+label+" de la tarjeta…");const canvas=await loadImageCanvas(file);await worker.setParameters({tessedit_pageseg_mode:"11"});const result=await worker.recognize(canvas);chunks.push(result.data.text||"");if(label==="frente"){await worker.setParameters({tessedit_pageseg_mode:"6"});const block=await worker.recognize(canvas);chunks.push(block.data.text||"")}}
       if(back){try{const payload=await readPdf417(back);barcodeRead=!!payload;chunks.push(payload);/* El contenido se usa solo para extraer campos y luego se descarta. */}catch(error){barcodeRead=false}}
       const detected=parseCardFields(chunks.join("\n"));let count=0;
       for(const [key,value] of Object.entries(detected)){const input=form.elements.namedItem(key);if(input&&value){input.value=value;count++}}
