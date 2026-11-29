@@ -90,12 +90,13 @@
   }
   function cardStrip(source,topRatio,bottomRatio){const c=document.createElement("canvas"),y=Math.round(source.height*topRatio),h=Math.max(1,Math.round(source.height*(bottomRatio-topRatio)));c.width=source.width;c.height=h;c.getContext("2d").drawImage(source,0,y,source.width,h,0,0,c.width,c.height);return c}
   function rotateCanvas(source,angle){if(!angle)return source;const c=document.createElement("canvas"),ctx=c.getContext("2d");c.width=source.height;c.height=source.width;ctx.translate(c.width/2,c.height/2);ctx.rotate(angle*Math.PI/180);ctx.drawImage(source,-source.width/2,-source.height/2);return c}
+  function thresholdCanvas(source,threshold=172){const c=document.createElement("canvas");c.width=source.width;c.height=source.height;const ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(source,0,0);const image=ctx.getImageData(0,0,c.width,c.height),d=image.data;for(let i=0;i<d.length;i+=4){const v=(d[i]*299+d[i+1]*587+d[i+2]*114)/1000,g=v<threshold?0:255;d[i]=d[i+1]=d[i+2]=g}ctx.putImageData(image,0,0);return c}
   function setReadStatus(form,message){const el=form.querySelector("#card-read-status");if(el)el.textContent=message}
   async function readPdf417(file){
     if(!file)return "";
     await loadScript("zxing-browser-script",ZXING_CDN);
     let lib=window.ZXingBrowser||window.ZXing;if(!lib?.BrowserPDF417Reader){try{lib=await import("https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/+esm")}catch{throw new Error("No se encontró el lector PDF417")}}if(!lib?.BrowserPDF417Reader)throw new Error("No se encontró el lector PDF417");
-    const reader=new lib.BrowserPDF417Reader(),card=await loadImageCanvas(file),barcode=cardStrip(card,.53,.98),variants=[barcode,rotateCanvas(barcode,90),rotateCanvas(barcode,270)];
+    const reader=new lib.BrowserPDF417Reader(),card=await loadImageCanvas(file),barcode=cardStrip(card,.36,.86),binary=thresholdCanvas(barcode),variants=[barcode,binary,thresholdCanvas(barcode,195),rotateCanvas(barcode,90),rotateCanvas(binary,90),rotateCanvas(barcode,270)];
     try{for(const canvas of variants){try{const result=await reader.decodeFromCanvas(canvas);const value=result&&typeof result.getText==="function"?result.getText():String(result?.text||"");if(value)return value}catch{}}throw new Error("No fue posible decodificar el código")}
     finally{reader.reset&&reader.reset()}
   }
