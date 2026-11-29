@@ -1,65 +1,63 @@
 # JBiker Central
 
-Aplicación web progresiva (PWA) para administrar motos, repuestos, cotizaciones y órdenes de trabajo del taller J Biker.
+Aplicación web progresiva (PWA) para administrar motos, clientes, cotizaciones y operaciones del taller JBiker.
 
-**Copyright © 2026 Jhon Zarate. Todos los derechos reservados.**  
+**Copyright © 2026 Jhon Zarate. Todos los derechos reservados.**
 **Desarrollador principal:** Jhon Zarate.
 
-## Alcance
+## Funciones
 
-- Registro y edición de motos, datos del propietario y lectura asistida de la tarjeta de propiedad.
-- Inventario de repuestos, cantidades, referencias y precios.
-- Cotizaciones con varias líneas, cálculo automático, adicionales y creación de PDF para compartir.
-- Órdenes de trabajo de recepción a entrega: diagnóstico, aprobación, reparación, consumo de repuestos y pagos.
-- Interfaz adaptable a escritorio y teléfono e instalación como PWA.
+- Registro y edición de motos, propietario y lectura asistida de tarjeta de propiedad.
+- Inventario de repuestos, compatibilidad, existencias, ajustes manuales, compras y consumo por orden.
+- Cotizaciones en PDF, adicionales, estados y solicitud de aprobación por WhatsApp.
+- Recepción de motos con kilometraje, combustible, fotos, checklist, constancia y firma opcional.
+- Órdenes de trabajo con diagnóstico, reparación, estados, repuestos usados, entrega y pagos.
+- Agenda de citas con estado, asignación y acceso a recepción de la moto.
+- Historial de servicios por moto y recordatorios de mantenimiento por kilometraje/fecha.
+- Tablero de trabajo por etapa y filtro de órdenes.
+- Caja con pagos, gastos, compras, movimientos de inventario y exportación CSV.
+- Respaldo de datos en JSON para descargar e importar manualmente.
+- Interfaz responsive e instalable como PWA en móviles y escritorio.
 
-## Estructura del código
+## Estructura
 
 | Archivo | Responsabilidad |
 | --- | --- |
-| `index.html` | Estructura de pantallas, estilos responsive, datos iniciales, almacenamiento local, listas, navegación, formularios generales, editor de cotización, PDF y controles de instalación. |
-| `moto-card.js` | Edición de motos, lectura local OCR/PDF417, extracción de campos y cotizaciones adicionales/marcado como entregadas. |
-| `workflow.js` | Recepción de motos, órdenes de trabajo, vínculo y aprobación de cotizaciones, diagnóstico, repuestos usados, estado de reparación, entrega y pagos. |
-| `service-worker.js` | Caché de archivos estáticos, soporte sin conexión y actualización del shell PWA. |
-| `manifest.webmanifest` | Nombre, apariencia, iconos y modo de instalación de la PWA. |
-| `icons/` | Iconos para pestaña, pantalla de inicio y modo adaptable. |
+| `index.html` | Pantallas, estilos responsive, navegación, datos iniciales, almacenamiento local, motos, repuestos, cotizaciones, PDF e instalación. |
+| `moto-card.js` | Edición de motos, OCR/PDF417 asistido y acciones de cotización relacionadas con la moto. |
+| `workflow.js` | Recepción, órdenes de trabajo, fotos, checklist, firma, aprobación local, reparación, consumos, entrega y pagos. |
+| `operations.js` | Agenda, historial y recordatorios, tablero, compras, gastos, caja, inventario y respaldo/restauración. |
+| `service-worker.js` | Caché sin conexión y actualización de archivos de la PWA. |
+| `manifest.webmanifest` | Nombre, apariencia, iconos y modo de instalación. |
+| `icons/` | Iconos para navegador, pantalla de inicio y modo adaptable. |
 
-Los scripts son JavaScript clásico cargado al final de `index.html`: comparten el modelo `data` y utilidades (`save`, `render`, `go`, `notify`, `closeModal`, `escapeHtml`, `cash`, `quoteTotal`). `moto-card.js` y `workflow.js` amplían los formularios y el render con manejadores delegados; el flujo de cotización usa un editor dedicado porque necesita múltiples conceptos y cálculo de totales.
+Los scripts clásicos se cargan al final de `index.html` y comparten el modelo `data` y utilidades globales (`save`, `render`, `go`, `notify`, `closeModal`, `escapeHtml`, `cash`).
 
-## Datos y modelo
+## Flujo sugerido
 
-La clave `jbiker-central` en `localStorage` contiene un objeto JSON:
+1. Agenda una cita o registra directamente la recepción.
+2. Documenta condición, accesorios, kilometraje, combustible y fotos; confirma el checklist con el cliente.
+3. Prepara la cotización y solicita respuesta de aprobación por WhatsApp.
+4. Registra aprobación/rechazo en el sistema y avanza la orden por el tablero.
+5. Registra diagnóstico, trabajo y repuestos; actualiza el inventario.
+6. Marca la moto lista, registra pagos y entrega; programa el siguiente mantenimiento.
 
-- `motos`: propietario y contacto, placa, marca/línea/año, estado y datos identificadores reconocidos de la tarjeta.
-- `partes`: nombre, referencia, compatibilidad, existencias y precio.
-- `cotizaciones`: cliente, moto, fecha, estado, líneas, adicionales y total.
-- `ordenes`: número OT, moto, recepción, observaciones, técnico, fotos comprimidas, diagnóstico, estado, repuestos consumidos, pagos y vínculo a la cotización.
+La solicitud de aprobación abre WhatsApp con un mensaje para que el cliente responda. El administrador debe registrar el estado en JBiker; todavía no existe aprobación automática desde un enlace de cliente.
 
-`initial` aporta registros de demostración únicamente cuando el navegador no tiene datos guardados. Los datos no se sincronizan entre dispositivos y borrar los datos del navegador puede eliminarlos. No se almacenan las fotos de la tarjeta ni su lectura OCR; las fotos de recepción sí se comprimen y quedan en el registro local de la orden.
+## Datos, respaldo y sincronización
 
-## Flujo de trabajo
+Los datos se guardan en `localStorage` en el navegador/dispositivo actual. La opción **Respaldo de datos** descarga un JSON y permite importarlo manualmente en otro navegador. No hay sincronización multiusuario entre teléfonos ni almacenamiento en nube con el despliegue estático de GitHub Pages; eso requiere un servicio de servidor/base de datos y autenticación.
 
-1. **Recepción:** desde Órdenes se registra la moto, kilometraje, combustible, solicitudes, condición y fotos opcionales.
-2. **Cotización:** se crea desde la orden o desde Cotizaciones. El cliente puede aprobarla o rechazarla; una adicional vuelve a dejarla pendiente.
-3. **Orden autorizada:** una cotización aprobada se enlaza con la orden y habilita iniciar la reparación.
-4. **Reparación:** se registra diagnóstico y trabajo autorizado; el consumo de repuestos descuenta inventario con validación de existencias.
-5. **Lista para entregar:** requiere diagnóstico y trabajo registrados. Permite avisar al cliente por WhatsApp.
-6. **Entrega y pago:** admite pago parcial o completo, deja visible el saldo y conserva el historial de pagos.
+Las fotografías de recepción se reducen y se guardan dentro del registro local. Las imágenes/documentos de lectura OCR se procesan en el dispositivo; se recomienda verificar y corregir manualmente los campos extraídos.
 
-La orden es el registro operativo principal después de la recepción. Su vínculo con la cotización mantiene el mismo total; el estado de entrega se controla en la orden para evitar dos entregas independientes.
+## Publicación
 
-## Ejecutar y publicar
+No requiere compilación ni dependencias de desarrollo. Para funciones PWA, cámara y compartir archivos se abre con HTTPS. Sitio público: <https://jzaratepinz.github.io/jbiker-central/>.
 
-No requiere compilación ni dependencias de desarrollo. Abre `index.html` mediante un servidor estático con HTTPS para usar PWA, cámara y compartir archivos. GitHub Pages sirve la versión pública: <https://jzaratepinz.github.io/jbiker-central/>.
-
-Para actualizar el cache offline, incrementa `CACHE_NAME` en `service-worker.js` y conserva en `SHELL` los archivos que necesita el arranque. Aumenta el parámetro `?v=` de scripts cuando cambien para evitar reutilizar versiones antiguas.
-
-## OCR y PDF417
-
-Tesseract.js (español) y ZXing Browser se cargan desde CDN al pedir la lectura. El procesamiento de imágenes ocurre en el dispositivo; la lectura no se garantiza en fotos borrosas, inclinadas, reflejadas o con poco contraste. Todos los campos se pueden corregir manualmente antes de guardar.
+Al cambiar los scripts, actualiza sus parámetros `?v=` en `index.html` y `service-worker.js`, y aumenta `CACHE_NAME` para que la PWA reemplace los archivos almacenados en caché.
 
 ## Crédito
 
-Copyright © 2026 Jhon Zarate. Todos los derechos reservados.  
+Copyright © 2026 Jhon Zarate. Todos los derechos reservados.
 Desarrollador principal: Jhon Zarate.
 
