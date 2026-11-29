@@ -80,14 +80,13 @@
     let chassis=extractSection(clean,"VIN").match(/[A-Z0-9-]{10,24}/)||extractSection(clean,"NUMERO\s+DE\s+CHASIS").match(/[A-Z0-9-]{10,24}/)||extractSection(clean,"NUMERO\s+DE\s+SERIE").match(/[A-Z0-9-]{10,24}/);if(chassis)out.chasis=chassis[0];
     Object.keys(out).forEach(k=>{if(!out[k])delete out[k]});return out;
   }
-  async function loadImageCanvas(file){
+  async function loadImageCanvas(file,cropCard=true){
     const bitmap=await createImageBitmap(file),aspect=1.55;
-    const cardWidth=Math.min(bitmap.width*.98,bitmap.height*.98*aspect),cardHeight=cardWidth/aspect;
-    const left=Math.max(0,Math.min(bitmap.width-cardWidth,(bitmap.width-cardWidth)/2));
-    const centerY=bitmap.height*.52,top=Math.max(0,Math.min(bitmap.height-cardHeight,centerY-cardHeight/2));
-    const scale=Math.min(2,2600/Math.max(cardWidth,cardHeight));
-    const canvas=document.createElement("canvas");canvas.width=Math.round(cardWidth*scale);canvas.height=Math.round(cardHeight*scale);
-    const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.filter="grayscale(1) contrast(1.28) brightness(1.02)";ctx.drawImage(bitmap,left,top,cardWidth,cardHeight,0,0,canvas.width,canvas.height);bitmap.close();return canvas;
+    let left=0,top=0,width=bitmap.width,height=bitmap.height;
+    if(cropCard){width=Math.min(bitmap.width*.98,bitmap.height*.98*aspect);height=width/aspect;left=Math.max(0,(bitmap.width-width)/2);const centerY=bitmap.height*.52;top=Math.max(0,Math.min(bitmap.height-height,centerY-height/2))}
+    const scale=Math.min(2,2600/Math.max(width,height));
+    const canvas=document.createElement("canvas");canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.filter="grayscale(1) contrast(1.28) brightness(1.02)";ctx.drawImage(bitmap,left,top,width,height,0,0,canvas.width,canvas.height);bitmap.close();return canvas;
   }
   function cardStrip(source,topRatio,bottomRatio){const c=document.createElement("canvas"),y=Math.round(source.height*topRatio),h=Math.max(1,Math.round(source.height*(bottomRatio-topRatio)));c.width=source.width;c.height=h;c.getContext("2d").drawImage(source,0,y,source.width,h,0,0,c.width,c.height);return c}
   function rotateCanvas(source,angle){if(!angle)return source;const c=document.createElement("canvas"),ctx=c.getContext("2d");c.width=source.height;c.height=source.width;ctx.translate(c.width/2,c.height/2);ctx.rotate(angle*Math.PI/180);ctx.drawImage(source,-source.width/2,-source.height/2);return c}
@@ -111,7 +110,7 @@
       if(!window.Tesseract?.createWorker)throw new Error("No se pudo iniciar el lector de texto");
       worker=await window.Tesseract.createWorker("spa",1,{logger:m=>{if(m.status==="recognizing text")setReadStatus(form,"Leyendo tarjeta… "+Math.round((m.progress||0)*100)+"%")}});
       await worker.setParameters({tessedit_pageseg_mode:"11",preserve_interword_spaces:"1"});
-      for(const [label,file] of [["frente",front],["reverso",back]])if(file){setReadStatus(form,"Leyendo "+label+" de la tarjeta…");const canvas=await loadImageCanvas(file);await worker.setParameters({tessedit_pageseg_mode:"6",preserve_interword_spaces:"1"});const whole=await worker.recognize(canvas);chunks.push(whole.data.text||"");if(label==="frente"){for(const [a,b] of [[.20,.48],[.37,.73],[.62,.99]]){await worker.setParameters({tessedit_pageseg_mode:"11"});const strip=await worker.recognize(cardStrip(canvas,a,b));chunks.push(strip.data.text||"")}}}
+      for(const [label,file] of [["frente",front],["reverso",back]])if(file){setReadStatus(form,"Leyendo "+label+" de la tarjeta…");const canvas=await loadImageCanvas(file);await worker.setParameters({tessedit_pageseg_mode:"6",preserve_interword_spaces:"1"});const whole=await worker.recognize(canvas);chunks.push(whole.data.text||"");if(label==="frente"){const original=await loadImageCanvas(file,false);await worker.setParameters({tessedit_pageseg_mode:"11"});const fullPhoto=await worker.recognize(original);chunks.push(fullPhoto.data.text||"");for(const [a,b] of [[.20,.48],[.37,.73],[.62,.99]]){await worker.setParameters({tessedit_pageseg_mode:"6"});const strip=await worker.recognize(cardStrip(canvas,a,b));chunks.push(strip.data.text||"")}}}
       if(back){try{const payload=await readPdf417(back);barcodeRead=!!payload;chunks.push(payload);/* El contenido se usa solo para extraer campos y luego se descarta. */}catch(error){barcodeRead=false}}
       const detected=parseCardFields(chunks.join("\n"));let count=0;
       for(const [key,value] of Object.entries(detected)){const input=form.elements.namedItem(key);if(input&&value){input.value=value;count++}}
