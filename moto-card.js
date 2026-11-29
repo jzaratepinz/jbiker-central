@@ -95,9 +95,9 @@
   async function readPdf417(file){
     if(!file)return "";
     await loadScript("zxing-browser-script",ZXING_CDN);
-    let lib=window.ZXingBrowser||window.ZXing;if(!lib?.BrowserPDF417Reader){try{lib=await import("https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/+esm")}catch{throw new Error("No se encontró el lector PDF417")}}if(!lib?.BrowserPDF417Reader)throw new Error("No se encontró el lector PDF417");
+    let lib=window.ZXingBrowser||window.ZXing;if(!lib?.BrowserPDF417Reader){try{lib=await import("https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/+esm");if(!lib?.BrowserPDF417Reader)console.warn("PDF417: el módulo se cargó sin lector") }catch(error){console.warn("PDF417: no cargó el módulo",error?.name);throw new Error("No se encontró el lector PDF417")}}if(!lib?.BrowserPDF417Reader)throw new Error("No se encontró el lector PDF417");
     const reader=new lib.BrowserPDF417Reader(),card=await loadImageCanvas(file),barcode=cardStrip(card,.36,.86),binary=thresholdCanvas(barcode),variants=[barcode,binary,thresholdCanvas(barcode,195),rotateCanvas(barcode,90),rotateCanvas(binary,90),rotateCanvas(barcode,270)];
-    try{for(const canvas of variants){try{const result=await reader.decodeFromCanvas(canvas);const value=result&&typeof result.getText==="function"?result.getText():String(result?.text||"");if(value)return value}catch{}}throw new Error("No fue posible decodificar el código")}
+    try{for(const canvas of variants){try{const result=await reader.decodeFromCanvas(canvas);const value=result&&typeof result.getText==="function"?result.getText():String(result?.text||"");if(value)return value}catch(error){console.info("PDF417: variante sin lectura",error?.name)}}throw new Error("No fue posible decodificar el código")}
     finally{reader.reset&&reader.reset()}
   }
   async function readVehicleCard(form){
@@ -112,7 +112,7 @@
       worker=await window.Tesseract.createWorker("spa",1,{logger:m=>{if(m.status==="recognizing text")setReadStatus(form,"Leyendo tarjeta… "+Math.round((m.progress||0)*100)+"%")}});
       await worker.setParameters({tessedit_pageseg_mode:"11",preserve_interword_spaces:"1"});
       for(const [label,file] of [["frente",front],["reverso",back]])if(file){setReadStatus(form,"Leyendo "+label+" de la tarjeta…");const canvas=await loadImageCanvas(file);await worker.setParameters({tessedit_pageseg_mode:"6",preserve_interword_spaces:"1"});const whole=await worker.recognize(canvas);chunks.push(whole.data.text||"");if(label==="frente"){const original=await loadImageCanvas(file,false);await worker.setParameters({tessedit_pageseg_mode:"11"});const fullPhoto=await worker.recognize(original);chunks.push(fullPhoto.data.text||"");for(const [a,b] of [[.20,.48],[.37,.73],[.62,.99]]){await worker.setParameters({tessedit_pageseg_mode:"6"});const strip=await worker.recognize(cardStrip(canvas,a,b));chunks.push(strip.data.text||"")}}}
-      if(back){try{const payload=await readPdf417(back);barcodeRead=!!payload;chunks.push(payload);/* El contenido se usa solo para extraer campos y luego se descarta. */}catch(error){barcodeRead=false}}
+      if(back){try{const payload=await readPdf417(back);barcodeRead=!!payload;chunks.push(payload);/* El contenido se usa solo para extraer campos y luego se descarta. */}catch(error){barcodeRead=false;console.warn("PDF417: lectura no completada",error?.name)}}
       const detected=parseCardFields(chunks.join("\n"));let count=0;
       for(const [key,value] of Object.entries(detected)){const input=form.elements.namedItem(key);if(input&&value){input.value=value;count++}}
       const missing=cardFields.filter(([key,,, ,required])=>required&&!String(form.elements.namedItem(key)?.value||"").trim()).map(([,label])=>label.replace(/ \(obligatorio\)/i,""));
