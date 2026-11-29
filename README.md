@@ -8,6 +8,9 @@ Aplicación web instalable para administrar el taller J Biker.
 - Administrar repuestos, referencias, aplicaciones, precios y existencias.
 - Preparar cotizaciones con varios conceptos, cantidades y precios unitarios.
 - Marcar cotizaciones como entregadas y agregar trabajos o repuestos adicionales que se reflejan en el total y PDF actualizado.
+- Gestionar órdenes de trabajo desde la recepción de una moto, cotización y aprobación hasta reparación, entrega y pagos.
+- Convertir cotizaciones aprobadas en órdenes y registrar los repuestos usados para descontarlos del inventario.
+- Registrar pagos parciales o completos y consultar el saldo pendiente de cada entrega.
 - Autocompletar cliente al seleccionar una moto, calcular totales y generar una cotización PDF y compartirla por WhatsApp desde el teléfono.
 - Diseño adaptable e instalación como PWA en Android y iPhone.
 
