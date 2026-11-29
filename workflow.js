@@ -1,3 +1,9 @@
+/**
+ * JBiker Central — Copyright © 2026 Jhon Zarate.
+ * Desarrollador principal: Jhon Zarate.
+ * Workshop lifecycle: reception, quote approval, repair, parts and delivery.
+ * This module extends the shared dataset and modal without another storage layer.
+ */
 (() => {
   data.ordenes = Array.isArray(data.ordenes) ? data.ordenes : [];
   const root = document.getElementById("orders");
@@ -18,13 +24,14 @@
   const paid = order => (order.pagos || []).reduce((n, p) => n + Number(p.valor || 0), 0);
   const balance = order => Math.max(0, total(order) - paid(order));
   const states = ["Recibida", "Esperando aprobación", "Cotización rechazada", "Autorizada", "En reparación", "Esperando repuesto", "Lista para entregar", "Entregada"];
-  const stage = status => ({"Recibida":"receipt","Esperando aprobación":"pending","Autorizada":"approved","En reparación":"working","Esperando repuesto":"pending","Lista para entregar":"ready","Entregada":"done"})[status] || "pending";
 
+  /** Returns the next sequential OT identifier from the saved order records. */
   function nextNumber() {
     const n = Math.max(0, ...data.ordenes.map(o => Number(String(o.num || "").split("-").pop()) || 0)) + 1;
     return `OT-${String(n).padStart(3, "0")}`;
   }
 
+  /** Shrinks a reception photo before storing it as a data URL in localStorage. */
   async function compressPhoto(file) {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
@@ -34,13 +41,14 @@
     return canvas.toDataURL("image/jpeg", .58);
   }
 
+  /** Captures the intake condition and creates the first order record. */
   function receiveForm() {
     if (!data.motos.length) { notify("Primero registra una moto para abrir la recepción."); go("motos"); return; }
     title.textContent = "Recibir moto";
     form.className = "form";
     form.innerHTML = '<div class="field wide"><label for="receive-bike">Moto y placa *</label><select id="receive-bike" name="motoId" required><option value="">Selecciona una moto</option>' + data.motos.map(m => `<option value="${esc(m.id)}">${esc(bikeName(m.id))}</option>`).join("") + '</select></div><div class="field"><label for="receive-km">Kilometraje</label><input id="receive-km" name="kilometraje" type="number" min="0" step="1" placeholder="Ej. 24500"></div><div class="field"><label for="receive-fuel">Nivel de combustible</label><select id="receive-fuel" name="combustible"><option value="">No registrado</option><option>Reserva</option><option>1/4</option><option>1/2</option><option>3/4</option><option>Lleno</option></select></div><div class="field wide"><label for="receive-tech">Mecánico asignado (opcional)</label><input id="receive-tech" name="tecnico" maxlength="80" placeholder="Nombre del mecánico"></div><div class="field wide"><label for="receive-reason">Motivo de ingreso / solicitud del cliente *</label><textarea id="receive-reason" name="motivo" rows="3" maxlength="500" required placeholder="Describe qué necesita revisar o reparar"></textarea></div><div class="field wide"><label for="receive-condition">Estado visible, accesorios u observaciones</label><textarea id="receive-condition" name="observaciones" rows="3" maxlength="500" placeholder="Rayones, espejos, casco u otros elementos que deja el cliente"></textarea></div><div class="field wide"><label for="receive-photos">Fotos del estado de ingreso (opcional, máximo 3)</label><input id="receive-photos" type="file" accept="image/*" capture="environment" multiple><small id="receive-photo-note">Las fotos se reducen y guardan junto con esta orden en este dispositivo.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Crear recepción</button></div>';
     modal.classList.add("open");
-    document.getElementById("cancel").onclick = () => modal.classList.remove("open");
+    document.getElementById("cancel").onclick = closeModal;
     const photoInput=document.getElementById("receive-photos");
     photoInput.onchange=()=>{const files=[...photoInput.files];document.getElementById("receive-photo-note").textContent=files.length>3?"Puedes adjuntar hasta 3 fotos.":`${files.length} foto${files.length===1?"":"s"} seleccionada${files.length===1?"":"s"}.`};
     form.onsubmit = async e => {
@@ -51,13 +59,13 @@
       const order = {id: crypto.randomUUID(), num: nextNumber(), motoId: d.motoId, cliente: m?.cliente || "", telefono: m?.telefono || "", recibido: new Date().toISOString(), kilometraje: d.kilometraje ? Number(d.kilometraje) : "", combustible: d.combustible, tecnico:d.tecnico.trim(), motivo: d.motivo.trim(), observaciones: d.observaciones.trim(), estado: "Recibida", pagos: [], repuestosUsados: []};
       try { order.fotos=await Promise.all(files.map(compressPhoto)); data.ordenes.push(order); save(); }
       catch { data.ordenes=data.ordenes.filter(o=>o.id!==order.id); notify("No se pudieron guardar las fotos. Reduce la cantidad o tamaño e inténtalo de nuevo."); return; }
-      modal.classList.remove("open"); go("ordenes"); renderOrders(); notify(`${order.num} creada.`);
+      closeModal(); go("ordenes"); renderOrders(); notify(`${order.num} creada.`);
     };
   }
 
+  /** Opens a quote prefilled from an order and links it after successful submit. */
   function quoteFromOrder(id) {
     const order = findOrder(id); if (!order) return;
-    window.__jbOrderForQuote = id;
     go("cotizaciones"); openForm("cotizacion");
     const bike = document.getElementById("quote-bike");
     const client = document.getElementById("quote-client");
@@ -68,10 +76,10 @@
     form.addEventListener("submit", () => setTimeout(() => {
       const q = data.cotizaciones.find(x => !was.has(x.id));
       if (q) { const previous=linkedQuote(order); if(previous&&previous.id!==q.id)previous.ordenId=""; q.ordenId = id; order.cotizacionId = q.id; order.estado = "Esperando aprobación"; save(); render(); }
-      window.__jbOrderForQuote = null;
     }, 0), {once:true, capture:true});
   }
 
+  /** Converts an approved quote into one authorized order, avoiding duplicates. */
   function createOrderFromQuote(quoteId) {
     const q = data.cotizaciones.find(x => x.id === quoteId); if (!q || q.estado !== "Aprobada") return;
     const existing = data.ordenes.find(o => o.cotizacionId === q.id || o.id === q.ordenId);
@@ -81,42 +89,46 @@
     q.ordenId = order.id; data.ordenes.push(order); save(); render(); go("ordenes"); renderOrders(); notify(`${q.num} convertida en ${order.num}.`);
   }
 
+  /** Records part usage and deducts inventory only when enough stock exists. */
   function addPartForm(id) {
     const order = findOrder(id); if (!order) return;
     title.textContent = `Repuesto usado · ${order.num}`; form.className = "form";
     form.innerHTML = '<div class="field wide"><label for="used-part">Repuesto del inventario *</label><select id="used-part" name="parteId" required><option value="">Selecciona</option>' + data.partes.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)} · ${p.stock} disponibles</option>`).join("") + '</select></div><div class="field"><label for="used-qty">Cantidad *</label><input id="used-qty" name="cantidad" type="number" min="1" step="1" value="1" required></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Descontar y agregar</button></div>';
-    modal.classList.add("open"); document.getElementById("cancel").onclick = () => modal.classList.remove("open");
+    modal.classList.add("open"); document.getElementById("cancel").onclick = closeModal;
     form.onsubmit = e => {
       e.preventDefault(); const d = Object.fromEntries(new FormData(form)); const p = data.partes.find(x => x.id === d.parteId), qty = Number(d.cantidad);
       if (!p || qty < 1) return;
       if (p.stock < qty) { notify(`Stock insuficiente: quedan ${p.stock} unidades.`); return; }
       p.stock -= qty; order.repuestosUsados = order.repuestosUsados || []; order.repuestosUsados.push({parteId:p.id,nombre:p.nombre,cantidad:qty,fecha:new Date().toISOString()});
-      modal.classList.remove("open"); save(); render(); renderOrders(); notify(`${p.nombre} descontado del inventario.`);
+      closeModal(); save(); render(); renderOrders(); notify(`${p.nombre} descontado del inventario.`);
     };
   }
 
+  /** Captures or edits the diagnosis and the work performed on the motorcycle. */
   function diagnosisForm(id) {
     const order=findOrder(id); if(!order)return;
     title.textContent=`Diagnóstico y trabajo · ${order.num}`; form.className="form";
     form.innerHTML=`<div class="field wide"><label for="diagnosis">Diagnóstico *</label><textarea id="diagnosis" name="diagnostico" rows="3" maxlength="600" required placeholder="Hallazgo técnico de la revisión"></textarea></div><div class="field wide"><label for="work-done">Trabajo por realizar o realizado *</label><textarea id="work-done" name="trabajo" rows="3" maxlength="600" required placeholder="Describe las tareas autorizadas"></textarea></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar diagnóstico</button></div>`;
     form.elements.namedItem("diagnostico").value=order.diagnostico||""; form.elements.namedItem("trabajo").value=order.trabajo||"";
-    modal.classList.add("open"); document.getElementById("cancel").onclick=()=>modal.classList.remove("open");
-    form.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));order.diagnostico=d.diagnostico.trim();order.trabajo=d.trabajo.trim();modal.classList.remove("open");save();renderOrders();notify("Diagnóstico y trabajo guardados.");};
+    modal.classList.add("open"); document.getElementById("cancel").onclick=closeModal;
+    form.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(form));order.diagnostico=d.diagnostico.trim();order.trabajo=d.trabajo.trim();closeModal();save();renderOrders();notify("Diagnóstico y trabajo guardados.");};
   }
 
+  /** Records an optional payment and marks the order delivered with balance. */
   function deliveryForm(id) {
     const order = findOrder(id); if (!order) return;
     title.textContent = `Entrega y pago · ${order.num}`; form.className = "form";
     form.innerHTML = `<div class="field wide"><small>Total ${cash(total(order))} · Pagado ${cash(paid(order))} · Saldo ${cash(balance(order))}</small></div><div class="field"><label for="pay-value">Valor recibido ahora *</label><input id="pay-value" name="valor" type="number" min="0" max="${balance(order)}" step="1" value="${balance(order)}" required></div><div class="field"><label for="pay-method">Medio de pago *</label><select id="pay-method" name="medio" required><option value="">Selecciona</option><option>Efectivo</option><option>Transferencia</option><option>Tarjeta</option><option>Otro</option><option>Sin pago</option></select></div><div class="field wide"><label for="pay-note">Nota (opcional)</label><input id="pay-note" name="nota" maxlength="160" placeholder="Referencia o detalle del pago"></div><div class="field wide"><small>La orden puede entregarse con saldo pendiente. JBiker lo dejará visible en el registro.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Registrar pago y entrega</button></div>`;
-    modal.classList.add("open"); document.getElementById("cancel").onclick = () => modal.classList.remove("open");
+    modal.classList.add("open"); document.getElementById("cancel").onclick = closeModal;
     form.onsubmit = e => {
       e.preventDefault(); const d = Object.fromEntries(new FormData(form)), value = Number(d.valor);
       if (!Number.isFinite(value) || value < 0 || value > balance(order)) { notify(`El pago no puede superar el saldo de ${cash(balance(order))}.`); return; }
       if (value > 0) { order.pagos = order.pagos || []; order.pagos.push({valor:value,medio:d.medio,nota:d.nota,fecha:new Date().toISOString()}); }
-      order.estado = "Entregada"; order.entregada = new Date().toISOString(); modal.classList.remove("open"); save(); renderOrders(); notify(balance(order) ? `Moto entregada. Saldo pendiente: ${cash(balance(order))}.` : "Moto entregada y pago registrado.");
+      order.estado = "Entregada"; order.entregada = new Date().toISOString(); closeModal(); save(); renderOrders(); notify(balance(order) ? `Moto entregada. Saldo pendiente: ${cash(balance(order))}.` : "Moto entregada y pago registrado.");
     };
   }
 
+  /** Renders the order cards and actions allowed by each workflow state. */
   function renderOrders() {
     if (!root) return;
     const active = data.ordenes.filter(o => o.estado !== "Entregada").length;
@@ -135,6 +147,7 @@
     }).join("");
   }
 
+  /** Synchronizes approval/rejection from a linked quote into its order state. */
   function syncOrderQuotes() {
     let changed = false;
     for (const o of data.ordenes) {
@@ -147,12 +160,13 @@
   }
 
   const baseRender = window.render;
-  window.render = function() { baseRender(); syncOrderQuotes(); renderOrders(); decorateQuotes(); };
+  window.render = function() { syncOrderQuotes(); baseRender(); renderOrders(); };
   const baseGo = window.go;
   window.go = function(v) { baseGo(v); if (v === "ordenes") { document.getElementById("crumb").textContent = "Órdenes"; renderOrders(); } };
   const baseTables = window.renderTables;
   window.renderTables = function() { baseTables(); decorateQuotes(); };
 
+  /** Adds order links/actions to quote cards without duplicating order data. */
   function decorateQuotes() {
     const host = document.getElementById("quotes"); if (!host) return;
     for (const q of data.cotizaciones) {
@@ -180,9 +194,6 @@
     const whatsApp = e.target.closest("[data-order-whatsapp]"); if (whatsApp) { const o=findOrder(whatsApp.dataset.orderWhatsapp), phone=String(o?.telefono||"").replace(/\D/g,""); if(!phone){notify("Agrega el teléfono del cliente en la ficha de la moto para enviar el aviso.");return;} const full=phone.length===10?"57"+phone:phone, text=`Hola ${o.cliente}, tu moto ${bikeName(o.motoId)} ya está lista para entregar en J Biker.`; window.open(`https://wa.me/${full}?text=${encodeURIComponent(text)}`,"_blank","noopener"); }
   });
   document.addEventListener("click", e => { const receive=e.target.closest("[data-receive]"); if(receive)return receiveForm(); const create=e.target.closest("[data-create-order]"); if(create) createOrderFromQuote(create.dataset.createOrder); });
-  root.addEventListener("change", e => {
-    const select=e.target.closest("[data-order-change]"); if(select){const o=findOrder(select.dataset.orderChange); if(o){o.estado=select.value;save();renderOrders();}}
-  });
   renderOrders(); decorateQuotes();
 })();
 
