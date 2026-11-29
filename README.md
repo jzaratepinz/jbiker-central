@@ -4,8 +4,10 @@ Aplicación web instalable para administrar el taller J Biker.
 
 ## Funciones
 - Registrar motos y consultar los datos de sus propietarios.
+- Leer fotos del frente y reverso de la tarjeta: reconoce campos con OCR y prueba el código PDF417; el administrador revisa y corrige antes de guardar.
 - Administrar repuestos, referencias, aplicaciones, precios y existencias.
 - Preparar cotizaciones con varios conceptos, cantidades y precios unitarios.
+- Marcar cotizaciones como entregadas y agregar trabajos o repuestos adicionales que se reflejan en el total y PDF actualizado.
 - Autocompletar cliente al seleccionar una moto, calcular totales y generar una cotización PDF y compartirla por WhatsApp desde el teléfono.
 - Diseño adaptable e instalación como PWA en Android y iPhone.
 
@@ -18,4 +20,7 @@ Esta versión guarda registros localmente en cada navegador o instalación. La s
 ## Compartir cotizaciones
 
 Desde una cotización se puede generar el PDF y compartirlo con el menú nativo del teléfono, incluyendo WhatsApp cuando está disponible. Si el navegador no admite compartir archivos, descarga el PDF y abre WhatsApp con el mensaje listo para adjuntarlo manualmente.
+
+## Lectura de tarjeta
+La lectura de texto e intento de código se realizan en el dispositivo. La primera vez se necesita conexión para cargar las librerías de lectura en español; la foto no se envía al servidor. El administrador debe revisar los datos reconocidos y confirmar el guardado. El teléfono se ingresa manualmente.
 
