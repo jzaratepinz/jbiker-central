@@ -25,6 +25,16 @@
   const $ = (selector, parent = document) => parent.querySelector(selector);
   const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
   const today = () => new Date().toISOString().slice(0, 10);
+  /** Normalizes a Colombian mobile number and opens a prefilled WhatsApp message. */
+  function openWhatsApp(phone, message) {
+    const digits = String(phone || "").replace(/\D/g, "");
+    if (digits.length < 10) {
+      notify("Agrega un teléfono válido a la ficha del cliente para abrir WhatsApp.");
+      return;
+    }
+    const destination = digits.startsWith("57") ? digits : digits.length === 10 ? `57${digits}` : digits;
+    window.open(`https://wa.me/${destination}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+  }
   const orderById = (id) => data.ordenes?.find((order) => order.id === id);
   const orderTotal = (order) => {
     const quote = data.cotizaciones.find(
@@ -224,7 +234,7 @@
     host.innerHTML = records.length
       ? records.map((appointment) => {
           const bike = getMoto(appointment.motoId);
-          return `<article class="card ops-card"><div class="ops-card-head"><div><b>${esc(appointment.fecha)} · ${esc(appointment.hora)}</b><h3>${esc(appointment.cliente)}</h3><small>${bike ? `${esc(bike.placa)} · ` : ""}${esc(appointment.motivo)}</small></div><span class="badge ${appointment.estado === "Programada" ? "pending" : ""}">${esc(appointment.estado)}</span></div><div class="ops-card-actions"><small>${esc(appointment.telefono || "Sin teléfono")}${appointment.tecnico ? ` · Mecánico: ${esc(appointment.tecnico)}` : ""}</small><select aria-label="Estado de cita" data-appointment-state="${esc(appointment.id)}"><option ${appointment.estado === "Programada" ? "selected" : ""}>Programada</option><option ${appointment.estado === "Confirmada" ? "selected" : ""}>Confirmada</option><option ${appointment.estado === "Atendida" ? "selected" : ""}>Atendida</option><option ${appointment.estado === "Cancelada" ? "selected" : ""}>Cancelada</option></select>${appointment.estado !== "Atendida" && appointment.estado !== "Cancelada" ? `<button class="btn light" data-receive-appointment="${esc(appointment.id)}">Recibir esta moto</button>` : ""}<button class="text-button" data-delete-appointment="${esc(appointment.id)}">Eliminar</button></div></article>`;
+          return `<article class="card ops-card"><div class="ops-card-head"><div><b>${esc(appointment.fecha)} · ${esc(appointment.hora)}</b><h3>${esc(appointment.cliente)}</h3><small>${bike ? `${esc(bike.placa)} · ` : ""}${esc(appointment.motivo)}</small></div><span class="badge ${appointment.estado === "Programada" ? "pending" : ""}">${esc(appointment.estado)}</span></div><div class="ops-card-actions"><small>${esc(appointment.telefono || "Sin teléfono")}${appointment.tecnico ? ` · Mecánico: ${esc(appointment.tecnico)}` : ""}</small><select aria-label="Estado de cita" data-appointment-state="${esc(appointment.id)}"><option ${appointment.estado === "Programada" ? "selected" : ""}>Programada</option><option ${appointment.estado === "Confirmada" ? "selected" : ""}>Confirmada</option><option ${appointment.estado === "Atendida" ? "selected" : ""}>Atendida</option><option ${appointment.estado === "Cancelada" ? "selected" : ""}>Cancelada</option></select>${appointment.estado !== "Atendida" && appointment.estado !== "Cancelada" ? `<button class="btn light" data-remind-appointment="${esc(appointment.id)}">Recordar por WhatsApp</button><button class="btn light" data-receive-appointment="${esc(appointment.id)}">Recibir esta moto</button>` : ""}<button class="text-button" data-delete-appointment="${esc(appointment.id)}">Eliminar</button></div></article>`;
         }).join("")
       : '<div class="card ops-empty">No hay citas. Usa “Agendar cita” para organizar el ingreso de una moto.</div>';
   }
@@ -252,7 +262,8 @@
           const serviceRows = orders.length
             ? orders.map((order) => `<li><b>${esc(date((order.recibido || "").slice(0, 10)))}</b> · ${esc(order.num)} · ${esc(order.estado)}${order.kilometraje !== "" ? ` · ${Number(order.kilometraje).toLocaleString("es-CO")} km` : ""}<br><span>${esc(order.diagnostico || order.motivo || "Sin diagnóstico registrado")}</span>${orderTotal(order) ? ` · ${cash(orderTotal(order))}` : ""}</li>`).join("")
             : "<li>Aún no tiene órdenes de servicio.</li>";
-          return `<details class="card history-card"><summary><b>${esc(bike.placa)} · ${esc(bike.marca)} ${esc(bike.modelo)}</b><small>${esc(bike.cliente)} · ${orders.length} servicios</small></summary><div class="history-content">${reminder}<ul>${serviceRows}</ul><button class="text-button" data-history-reminder="${esc(bike.id)}">Editar próximo mantenimiento</button></div></details>`;
+          const maintenanceAction = due && bike.telefono ? `<button class="btn light" data-maintenance-whatsapp="${esc(bike.id)}">Recordar mantenimiento por WhatsApp</button>` : "";
+          return `<details class="card history-card"><summary><b>${esc(bike.placa)} · ${esc(bike.marca)} ${esc(bike.modelo)}</b><small>${esc(bike.cliente)} · ${orders.length} servicios</small></summary><div class="history-content">${reminder}<ul>${serviceRows}</ul><div class="ops-actions">${maintenanceAction}<button class="text-button" data-history-reminder="${esc(bike.id)}">Editar próximo mantenimiento</button></div></div></details>`;
         }).join("")
       : '<div class="card ops-empty">No hay motos que coincidan con esa búsqueda.</div>';
   }
@@ -355,6 +366,26 @@
     save();
   }
 
+  /** Opens a prefilled appointment reminder; the administrator still reviews and sends it. */
+  function remindAppointment(appointmentId) {
+    const appointment = data.citas.find((item) => item.id === appointmentId);
+    if (!appointment) return;
+    const bike = getMoto(appointment.motoId);
+    const message = `Hola ${appointment.cliente}, te recordamos tu cita en JBiker el ${appointment.fecha} a las ${appointment.hora}${bike ? ` para tu moto ${bike.placa}` : ""}. Motivo: ${appointment.motivo}. Responde a este mensaje si necesitas cambiarla.`;
+    openWhatsApp(appointment.telefono || bike?.telefono, message);
+  }
+
+  /** Opens a maintenance reminder for a motorcycle already marked as due or near due. */
+  function remindMaintenance(bikeId) {
+    const bike = getMoto(bikeId);
+    if (!bike) return;
+    const dueKm = Number(bike.proximoMantenimientoKm) || 0;
+    const dueDate = bike.proximoMantenimientoFecha || "";
+    const reminder = [dueKm ? `alrededor de ${dueKm.toLocaleString("es-CO")} km` : "", dueDate ? `antes del ${dueDate}` : ""].filter(Boolean).join(" o ");
+    const message = `Hola ${bike.cliente}, en JBiker tenemos anotado que a tu moto ${bike.placa} le corresponde mantenimiento ${reminder}. ¿Quieres que agendemos una revisión?`;
+    openWhatsApp(bike.telefono, message);
+  }
+
   /** Exports inventory and finance lists to CSV for spreadsheet review. */
   function exportCsv() {
     const rows = [["Fecha", "Tipo", "Detalle", "Valor"]];
@@ -389,6 +420,10 @@
 
   document.addEventListener("click", (event) => {
     const target = event.target;
+    const appointmentReminder = target.closest("[data-remind-appointment]");
+    if (appointmentReminder) return remindAppointment(appointmentReminder.dataset.remindAppointment);
+    const maintenanceReminder = target.closest("[data-maintenance-whatsapp]");
+    if (maintenanceReminder) return remindMaintenance(maintenanceReminder.dataset.maintenanceWhatsapp);
     if (target.closest("[data-new-appointment]")) return appointmentForm();
     if (target.closest("[data-expense]")) return expenseForm();
     if (target.closest("[data-purchase]")) return purchaseForm();

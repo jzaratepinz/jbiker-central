@@ -67,6 +67,10 @@ function render() {
   document.getElementById("n-parts").textContent = data.partes.length;
   const month = new Date().toISOString().slice(0, 7);
   document.getElementById("n-total").textContent = cash(data.cotizaciones.filter((quote) => quote.fecha?.startsWith(month)).reduce((sum, quote) => sum + quoteTotal(quote), 0));
+  const localNow = new Date();
+  const localToday = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, "0")}-${String(localNow.getDate()).padStart(2, "0")}`;
+  document.getElementById("n-orders-open").textContent = (data.ordenes || []).filter((order) => order.estado !== "Entregada").length;
+  document.getElementById("n-appointments-today").textContent = (data.citas || []).filter((appointment) => appointment.fecha === localToday && !["Atendida", "Cancelada"].includes(appointment.estado)).length;
   document.getElementById("recent-bikes").innerHTML = data.motos.slice(-4).reverse().map((moto) => `<tr><td><b>${escapeHtml(moto.marca)} ${escapeHtml(moto.modelo)}</b></td><td>${escapeHtml(moto.placa)}</td><td>${escapeHtml(moto.cliente)}</td><td><span class="badge ${moto.estado === "En taller" ? "pending" : ""}">${escapeHtml(moto.estado)}</span></td></tr>`).join("") || '<tr><td colspan="4">Sin motos registradas.</td></tr>';
   document.getElementById("recent-quotes").innerHTML = data.cotizaciones.slice(-4).reverse().map((quote) => `<tr><td>${escapeHtml(quote.num)}</td><td>${escapeHtml(quote.cliente)}</td><td>${escapeHtml(getMoto(quote.moto)?.modelo || "—")}</td><td>${date(quote.fecha)}</td><td><b>${cash(quoteTotal(quote))}</b></td><td>${escapeHtml(quote.estado)}</td></tr>`).join("") || '<tr><td colspan="6">Sin cotizaciones.</td></tr>';
   const lowStock = data.partes.filter((part) => Number(part.stock) <= LOW_STOCK_THRESHOLD);

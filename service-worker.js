@@ -3,7 +3,7 @@
  * Desarrollador principal: Jhon Zarate.
  * Keeps the app shell available offline and refreshes it on each version bump.
  */
-const CACHE_NAME = "jbiker-central-shell-v24";
+const CACHE_NAME = "jbiker-central-shell-v25";
 const SHELL = [
   "./",
   "./index.html",

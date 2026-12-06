@@ -10,7 +10,7 @@ Esta guía explica qué contiene cada archivo, qué hace cada función y qué si
 |---|---|
 | `index.html` | Estructura de acceso, panel, navegación, secciones y formularios de cuenta/perfil. No incluye bloques CSS ni JavaScript inline. |
 | `styles.css` | Colores, disposición, tipografía, estados, modales, formularios, impresión y diseño responsive. El catálogo de selectores está al final de esta guía. |
-| `app.js` | Datos de motos, repuestos y cotizaciones; utilidades comunes; navegación; resumen; búsqueda; filtros; alta/edición de repuestos; confirmación de borrado. |
+| `app.js` | Datos de motos, repuestos y cotizaciones; utilidades comunes; navegación; resumen con órdenes activas y citas de hoy; búsqueda; filtros; alta/edición de repuestos; confirmación de borrado. |
 | `quotes.js` | Alta de cotización, plantillas, cálculo de totales, vista previa, creación/descarga del PDF y compartir por WhatsApp. |
 | `moto-card.js` | Alta/edición de motos, validación de placa duplicada, lectura asistida OCR/PDF417 y trabajos adicionales de cotización. |
 | `workflow.js` | Recepción, checklist, fotos, firma, cotización desde orden, diagnóstico, consumo de repuestos, temporizador, estados, pago y entrega. |
@@ -39,6 +39,7 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | Botón, ID o selector | Archivo que lo maneja | Qué hace |
 |---|---|---|
 | `data-view` | `app.js`, `ui-controls.js` | Abre una sección y actualiza el nombre activo; en móvil cierra el menú. |
+| `#n-orders-open`, `#n-appointments-today` | `app.js` | Muestran órdenes aún no entregadas y citas pendientes para la fecha local del administrador. |
 | `#home-logo` | `ui-controls.js` | Vuelve a Resumen y cierra el menú móvil. |
 | `#menu-toggle` | `ui-controls.js` | Muestra/oculta la navegación móvil y actualiza `aria-expanded`. |
 | `data-new="moto"` | `app.js`, `moto-card.js` | Abre el formulario de moto y lectura asistida. |
@@ -65,10 +66,12 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | `data-deliver-order` | `workflow.js` | Abre pago y entrega; registra abono, método de pago y próximo mantenimiento. Entrega la orden y actualiza la cotización vinculada. |
 | `data-followup` | `workflow.js` | Abre mensaje de seguimiento postentrega en WhatsApp. |
 | `data-new-appointment` | `operations.js` | Abre alta de cita. |
+| `data-remind-appointment` | `operations.js` | Abre WhatsApp con fecha, hora y motivo de la cita; el administrador revisa y envía el mensaje. |
 | `data-appointment-state` | `operations.js` | Cambia cita a Programada, Confirmada, Atendida o Cancelada. |
 | `data-receive-appointment` | `operations.js` | Crea una recepción precargada desde la cita. |
 | `data-delete-appointment` | `operations.js` | Pide confirmación antes de borrar la cita. |
 | `data-history-reminder` | `operations.js` | Edita próximo mantenimiento por fecha y kilometraje. |
+| `data-maintenance-whatsapp` | `operations.js` | Abre WhatsApp con un mensaje para agendar mantenimiento cuando la moto está próxima o vencida. |
 | `data-board-stage` | `operations.js` | Abre Órdenes con la etapa seleccionada como filtro. |
 | `data-expense` | `operations.js` | Abre alta de gasto. |
 | `data-purchase` | `operations.js` | Abre compra/pedido de repuesto. |
@@ -118,7 +121,7 @@ Las funciones privadas se nombran aquí para que sus referencias puedan buscarse
 | `quotes.js` | `update`, `addLine`, `notify`, `pdfEscape`, `wrapPdfText`, `makeQuotePdfFile`, `downloadQuotePdf`, `shareQuotePdf`, `printQuote`; auxiliares `text`, `rule`, `tableHeader`, `startPage`, `savePage` | Editar conceptos, calcular, dibujar páginas PDF, descargar, compartir y mostrar cotización. |
 | `moto-card.js` | `loadScript`, `openMotoForm`, `openAdditionalForm`, `normalizeText`, `extractSection`, `readVehicleCard`; auxiliares `loadImageCanvas`, `rotateCanvas`, `thresholdCanvas`, `cardStrip`, `firstWords`, `take`, `parseCardFields`, `readPdf417`, `setReadStatus` | Leer frente/reverso, normalizar OCR, llenar campos editables y gestionar datos de moto/adicionales. |
 | `workflow.js` | `nextNumber`, `compressPhoto`, `receiveForm`, `quoteFromOrder`, `addPartForm`, `diagnosisForm`, `deliveryForm`, `renderOrders`, `syncOrderQuotes`, `decorateQuotes`, `createOrderFromQuote`; auxiliares `findOrder`, `linkedQuote`, `total`, `paid`, `balance`, `bikeName`, `point` | Orquestar estados de orden, archivos de recepción, pagos e inventario consumido. |
-| `operations.js` | `showForm`, `dateAfter`, `appointmentForm`, `expenseForm`, `purchaseForm`, `backupForm`, `exportBackup`, `importBackup`, `renderAgenda`, `renderHistory`, `maintenanceForm`, `renderFinance`, `renderBoard`, `decorateQuoteActions`, `requestQuoteApproval`, `exportCsv`, `renderOperations`, `receivePurchase`; auxiliares `$`, `$$`, `today`, `orderById`, `orderTotal` | Agenda, mantenimiento, caja, compras, exportaciones y tablero. |
+| `operations.js` | `showForm`, `dateAfter`, `appointmentForm`, `expenseForm`, `purchaseForm`, `backupForm`, `exportBackup`, `importBackup`, `renderAgenda`, `renderHistory`, `maintenanceForm`, `renderFinance`, `renderBoard`, `decorateQuoteActions`, `requestQuoteApproval`, `remindAppointment`, `remindMaintenance`, `openWhatsApp`, `exportCsv`, `renderOperations`, `receivePurchase`; auxiliares `$`, `$$`, `today`, `orderById`, `orderTotal` | Agenda, recordatorios prellenados de WhatsApp, mantenimiento, caja, compras, exportaciones y tablero. WhatsApp abre el borrador; el administrador confirma el envío. |
 | `cloud-sync.js` | `status`, `setCloudStatus`, `emptyData`, `normalizeData`, `setProfile`, `showApp`, `showGate`, `publishData`, `assertAdmin`, `upsertSnapshot`, `queueSnapshot`, `loadUserData`, `enterSession`, `setAuthMode` | Estado de sesión, acceso por rol, carga y persistencia Neon, perfil y mensajes. |
 | `pwa.js` | manejador de `beforeinstallprompt`, `appinstalled`, clic de `#install-app` | Instala la PWA o presenta pasos manuales; registra el service worker. |
 | `ui-controls.js` | manejadores de clic en fondo, Escape, `#menu-toggle`, `.nav` y `#home-logo` | Cierra ventanas y controla navegación móvil. |
