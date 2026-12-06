@@ -3,7 +3,7 @@
  * Desarrollador principal: Jhon Zarate.
  * Agenda, service history, maintenance reminders, inventory purchases,
  * expenses, cash overview, quote approval messages and data backups.
- * This static build stores records in this browser; it does not sync devices.
+ * Reads and writes the shared data model; cloud-sync.js persists signed-in changes to Neon.
  */
 (() => {
   data.citas = Array.isArray(data.citas) ? data.citas : [];
@@ -467,4 +467,3 @@
 
   renderOperations();
 })();
-

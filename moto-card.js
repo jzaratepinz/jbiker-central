@@ -53,7 +53,9 @@
     document.getElementById("cancel").onclick=closeModal;
     document.getElementById("read-card").onclick=()=>readVehicleCard(form);
     form.onsubmit=e=>{
-      e.preventDefault();const d=Object.fromEntries(new FormData(form).entries());
+       e.preventDefault();const d=Object.fromEntries(new FormData(form).entries());
+       const plate=String(d.placa||"").replace(/[^a-z0-9]/gi,"").toUpperCase();
+       if(data.motos.some(moto=>moto.id!==motoId&&String(moto.placa||"").replace(/[^a-z0-9]/gi,"").toUpperCase()===plate)){notify("Ya existe una moto registrada con esa placa.");return;}
       const moto={...d,modelo:d.linea,linea:d.linea,anio:Number(d.anio),cilindraje:Number(d.cilindraje),capacidad:Number(d.capacidad)||""};
       if(existing)Object.assign(existing,moto);else data.motos.push({id:crypto.randomUUID(),...moto});
       save();closeModal();render();go("motos");notify(existing?"Moto actualizada correctamente.":"Moto registrada correctamente.");
@@ -63,12 +65,14 @@
   /** Adds one extra service/part line and returns its quote to pending review. */
   function openAdditionalForm(id){
     const q=data.cotizaciones.find(x=>x.id===id);if(!q)return;
+    const linkedOrder=data.ordenes?.find(order=>order.cotizacionId===q.id||order.id===q.ordenId);
+    if(q.estado==="Entregada"||linkedOrder?.estado==="Entregada"){notify("La moto ya fue entregada. No se pueden añadir trabajos a esta orden.");return;}
     const bg=document.getElementById("bg"),form=document.getElementById("form"),title=document.getElementById("modal-title");title.textContent="Agregar adicional a "+q.num;form.className="form";
     form.innerHTML='<div class="field wide"><label for="extra-concepto">Trabajo o repuesto adicional</label><input id="extra-concepto" required maxlength="120" placeholder="Describe el trabajo o repuesto"></div><div class="field"><label for="extra-cantidad">Cantidad</label><input id="extra-cantidad" type="number" min="1" step="1" value="1" required></div><div class="field"><label for="extra-valor">Valor unitario (COP)</label><input id="extra-valor" type="number" min="0" step="1" required></div><div class="field wide"><small>El adicional se suma al total y quedará identificado en el PDF. La cotización vuelve a Pendiente para compartir la actualización con el cliente.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar adicional</button></div>';
     bg.classList.add("open");document.getElementById("cancel").onclick=closeModal;
     form.onsubmit=e=>{e.preventDefault();const concepto=document.getElementById("extra-concepto").value.trim(),cantidad=Number(document.getElementById("extra-cantidad").value),valor=Number(document.getElementById("extra-valor").value);if(!concepto||cantidad<1||valor<0)return;q.adicionales=q.adicionales||[];q.adicionales.push({concepto,cantidad,valor,fecha:new Date().toISOString().slice(0,10)});q.estado="Pendiente";save();closeModal();render();notify("Adicional agregado. Cotización pendiente de actualización.")};
   }
-  document.addEventListener("click",e=>{const extra=e.target.closest("[data-extra]");if(extra)openAdditionalForm(extra.dataset.extra);const delivered=e.target.closest("[data-deliver]");if(delivered){const q=data.cotizaciones.find(x=>x.id===delivered.dataset.deliver);if(q){q.estado="Entregada";q.fechaEntrega=new Date().toISOString().slice(0,10);save();render();notify("Cotización marcada como entregada.")}}});
+  document.addEventListener("click",e=>{const extra=e.target.closest("[data-extra]");if(extra)openAdditionalForm(extra.dataset.extra);});
   /** Normalizes OCR output so Spanish labels and values are easier to match. */
   function normalizeText(text){return String(text||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[|]/g,"I").replace(/[\t\r]+/g," ").replace(/\s+/g," ").trim()}
   const cardLabels=["PROPIETARIO","IDENTIFICACION","PLACA","MARCA","LINEA","MODELO","CILINDRADA","COLOR","CLASE DE VEHICULO","TIPO CARROCERIA","COMBUSTIBLE","CAPACIDAD","NUMERO DE MOTOR","NUMERO DE SERIE","VIN","SERVICIO","REG","RESTRICCION MOVILIDAD","DECLARACION IMPORTACION","FECHA MATRICULA","FECHA VENCIMIENTO","PUERTAS","BLINDAJE","POTENCIA HP"];
@@ -145,4 +149,3 @@
     finally{button.disabled=false}
   }
 })();
-

@@ -1,3 +1,4 @@
+-- Copyright © 2026 Jhon Zarate · Desarrollador principal.
 -- JBiker Central · Supabase bootstrap schema
 -- Run once in the SQL Editor of the dedicated JBiker project.
 -- This schema isolates each workshop by workshop_id and requires Supabase Auth.
@@ -138,4 +139,3 @@ begin
     execute format('create policy %I on public.%I for all to authenticated using (public.is_workshop_member(workshop_id)) with check (public.is_workshop_member(workshop_id))', t || '_member_access', t);
   end loop;
 end $$;
-

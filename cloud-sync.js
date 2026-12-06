@@ -1,0 +1,387 @@
+/** Neon Auth + Data API adapter for the single JBiker administrator. */
+let createClient = null;
+try {
+  ({ createClient } = await import("https://esm.sh/@neon/neon-js@0.10.2?bundle"));
+} catch {
+  // Keep a clear connection error in the sign-in screen if the CDN is unavailable.
+}
+
+const config = window.JBIKER_NEON_CONFIG || {};
+const gate = document.getElementById("auth-gate");
+const shell = document.getElementById("app-shell");
+const form = document.getElementById("auth-form");
+const statusText = document.getElementById("auth-status");
+const submitButton = document.getElementById("auth-submit");
+const signoutButton = document.getElementById("cloud-signout");
+const cloudStatus = document.getElementById("cloud-status");
+const accountLabel = document.getElementById("cloud-account");
+const profileOpen = document.getElementById("profile-open");
+const profilePanel = document.getElementById("profile-panel");
+const profileForm = document.getElementById("profile-form");
+const passwordForm = document.getElementById("password-form");
+const profileMessage = document.getElementById("profile-message");
+const adminForm = document.getElementById("admin-form");
+const adminManagement = document.getElementById("admin-management");
+
+let client = null;
+let currentUser = null;
+let workspaceUserId = null;
+let authMode = "signin";
+let cloudReady = false;
+let saveTimer = 0;
+let writeQueue = Promise.resolve();
+let profileImage = "";
+
+function status(message, isError = false) {
+  statusText.textContent = message;
+  statusText.dataset.error = String(isError);
+}
+
+function setCloudStatus(message, state = "") {
+  cloudStatus.textContent = message;
+  cloudStatus.dataset.state = state;
+}
+
+function emptyData() {
+  return {
+    motos: [], partes: [], cotizaciones: [], ordenes: [], citas: [],
+    gastos: [], compras: [], movimientosInventario: [], serviciosFrecuentes: [],
+  };
+}
+
+function normalizeData(value) {
+  const clean = value && typeof value === "object" ? value : {};
+  for (const key of Object.keys(emptyData())) {
+    if (!Array.isArray(clean[key])) clean[key] = [];
+  }
+  return clean;
+}
+
+function setProfile(user) {
+  const name = user?.name || user?.email || "Administrador";
+  accountLabel.textContent = user?.email || "";
+  document.getElementById("profile-name-short").textContent = name;
+  document.getElementById("profile-name").value = user?.name || "";
+  document.getElementById("profile-email").textContent = user?.email || "";
+  profileImage = user?.image || "";
+  const avatar = document.getElementById("profile-avatar");
+  const fallback = document.getElementById("profile-avatar-fallback");
+  const preview = document.getElementById("profile-preview");
+  for (const image of [avatar, preview]) {
+    if (profileImage) {
+      image.src = profileImage;
+      image.hidden = false;
+    } else {
+      image.removeAttribute("src");
+      image.hidden = image === avatar;
+    }
+  }
+  fallback.hidden = Boolean(profileImage);
+}
+
+function showApp(user) {
+  currentUser = user;
+  gate.hidden = true;
+  shell.hidden = false;
+  profileOpen.hidden = false;
+  signoutButton.hidden = false;
+  setProfile(user);
+  setCloudStatus("Sincronizado", "ready");
+}
+
+function showGate() {
+  currentUser = null;
+  cloudReady = false;
+  shell.hidden = true;
+  gate.hidden = false;
+  profilePanel.hidden = true;
+  profileOpen.hidden = true;
+  signoutButton.hidden = true;
+  accountLabel.textContent = "";
+}
+
+function publishData(value) {
+  window.dispatchEvent(new CustomEvent("jbiker:cloud-loaded", { detail: normalizeData(value) }));
+}
+
+async function assertAdmin() {
+  const { data, error } = await client.rpc("is_jbiker_admin");
+  if (error) throw error;
+  if (data !== true) {
+    await client.auth.signOut();
+    showGate();
+    throw new Error("Esta cuenta no está autorizada. Solo puede ingresar el administrador JBiker.");
+  }
+}
+
+async function upsertSnapshot(payload) {
+  if (!client || !currentUser) throw new Error("Inicia sesión para guardar en Neon.");
+  const { error } = await client.from("app_state").upsert({
+    user_id: workspaceUserId,
+    payload,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "user_id" });
+  if (error) throw error;
+  setCloudStatus("Sincronizado", "ready");
+}
+
+function queueSnapshot(payload) {
+  writeQueue = writeQueue.then(() => upsertSnapshot(payload)).catch((error) => {
+    console.error("Neon sync failed", error);
+    setCloudStatus("Pendiente: se conserva una copia local", "error");
+  });
+  return writeQueue;
+}
+
+async function loadUserData(user) {
+  const { data, error } = await client
+    .from("app_state")
+    .select("payload")
+    .eq("user_id", workspaceUserId)
+    .limit(1);
+  if (error) throw error;
+  if (data?.length) {
+    publishData(data[0].payload);
+    cloudReady = true;
+    showApp(user);
+    return;
+  }
+
+  const localText = localStorage.getItem("jbiker-central");
+  if (localText) {
+    const shouldTransfer = window.confirm(
+      "¿Sincronizar con Neon los datos guardados en este navegador: clientes y teléfonos, motos, cotizaciones, órdenes, notas y fotos, inventario, citas y caja? Se guardarán en el proyecto JBiker, vinculados a tu cuenta de administrador."
+    );
+    if (!shouldTransfer) {
+      await client.auth.signOut();
+      showGate();
+      status("No se transfirieron datos. Puedes iniciar sesión cuando quieras.");
+      return;
+    }
+    const localData = normalizeData(JSON.parse(localText));
+    await upsertSnapshot(localData);
+    publishData(localData);
+    cloudReady = true;
+    showApp(user);
+    return;
+  }
+
+  const fresh = emptyData();
+  await upsertSnapshot(fresh);
+  publishData(fresh);
+  cloudReady = true;
+  showApp(user);
+}
+
+async function enterSession(user) {
+  if (!user) throw new Error("No se encontró una sesión activa.");
+  currentUser = user;
+  setCloudStatus("Verificando administrador…", "pending");
+  await assertAdmin();
+  const { data: isPrincipal, error: principalError } = await client.rpc("is_jbiker_principal");
+  if (principalError) throw principalError;
+  adminManagement.hidden = isPrincipal !== true;
+  const { data: ownerId, error: ownerError } = await client.rpc("jbiker_principal_id");
+  if (ownerError) throw ownerError;
+  if (typeof ownerId !== "string" || !ownerId) throw new Error("No se encontró el administrador principal del taller.");
+  workspaceUserId = ownerId;
+  await loadUserData(user);
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!client) {
+    status("La conexión segura con Neon aún no está configurada.", true);
+    return;
+  }
+  const formData = new FormData(form);
+  const email = String(formData.get("email") || "").trim();
+  const password = String(formData.get("password") || "");
+  submitButton.disabled = true;
+  status("Iniciando sesión…");
+  try {
+    if (authMode === "signup") {
+      const result = await client.auth.signUp.email({
+        name: String(formData.get("name") || "").trim(),
+        email,
+        password,
+        callbackURL: window.location.href,
+      });
+      if (result.error) throw new Error(result.error.message || "No fue posible crear la cuenta.");
+      await client.auth.signOut();
+      form.reset();
+      setAuthMode("signin");
+      status("Cuenta creada. El administrador principal debe autorizarla antes de que pueda acceder a JBiker.");
+      return;
+    }
+    const result = await client.auth.signIn.email({ email, password });
+    if (result.error) throw new Error(result.error.message || "No fue posible iniciar sesión.");
+    const session = await client.auth.getSession();
+    if (session.error) throw new Error(session.error.message);
+    await enterSession(session.data?.user || result.data?.user);
+  } catch (error) {
+    status(error.message || "No fue posible conectar con Neon.", true);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const signup = mode === "signup";
+  const nameField = document.getElementById("auth-name-field");
+  nameField.hidden = !signup;
+  nameField.querySelector("input").required = signup;
+  document.getElementById("auth-title").textContent = signup ? "Solicitar cuenta" : "Acceso del administrador";
+  document.getElementById("auth-description").textContent = signup
+    ? "Crea una cuenta; el administrador principal debe autorizarla para usar la app."
+    : "Inicia sesión para administrar el taller desde tus dispositivos.";
+  submitButton.textContent = signup ? "Crear cuenta" : "Iniciar sesión";
+  document.getElementById("auth-mode-toggle").textContent = signup ? "Volver a iniciar sesión" : "Solicitar una cuenta";
+  form.elements.password.autocomplete = signup ? "new-password" : "current-password";
+  status(signup ? "Solo el administrador principal puede autorizar cuentas nuevas." : "Ingresa con la cuenta autorizada del administrador JBiker.");
+}
+
+document.getElementById("auth-mode-toggle").addEventListener("click", () => {
+  setAuthMode(authMode === "signin" ? "signup" : "signin");
+});
+
+profileOpen.addEventListener("click", () => { profilePanel.hidden = false; });
+document.getElementById("profile-close").addEventListener("click", () => { profilePanel.hidden = true; });
+profilePanel.addEventListener("click", (event) => {
+  if (event.target === profilePanel) profilePanel.hidden = true;
+});
+
+document.getElementById("profile-photo").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    profileMessage.textContent = "Elige una imagen válida.";
+    profileMessage.dataset.error = "true";
+    return;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    const ratio = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    profileImage = canvas.toDataURL("image/jpeg", 0.78);
+    document.getElementById("profile-preview").src = profileImage;
+    profileMessage.textContent = "Foto lista. Guarda el perfil para sincronizarla.";
+    profileMessage.dataset.error = "false";
+  } catch {
+    profileMessage.textContent = "No se pudo leer esa imagen.";
+    profileMessage.dataset.error = "true";
+  }
+});
+
+profileForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = document.getElementById("profile-save");
+  button.disabled = true;
+  profileMessage.textContent = "Guardando perfil…";
+  profileMessage.dataset.error = "false";
+  try {
+    const { error } = await client.auth.updateUser({
+      name: document.getElementById("profile-name").value.trim(),
+      image: profileImage,
+    });
+    if (error) throw error;
+    const { data, error: sessionError } = await client.auth.getSession();
+    if (sessionError) throw sessionError;
+    currentUser = data?.user || currentUser;
+    setProfile(currentUser);
+    profileMessage.textContent = "Perfil actualizado en tu cuenta JBiker.";
+  } catch (error) {
+    profileMessage.textContent = error.message || "No se pudo guardar el perfil.";
+    profileMessage.dataset.error = "true";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+adminForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const emailField = document.getElementById("admin-email");
+  const button = document.getElementById("admin-add");
+  button.disabled = true;
+  profileMessage.textContent = "Verificando la cuenta…";
+  profileMessage.dataset.error = "false";
+  try {
+    const { data, error } = await client.rpc("jbiker_add_admin", {
+      admin_email: emailField.value.trim(),
+    });
+    if (error) {
+      if (/jbiker_add_admin|schema cache|function.*does not exist/i.test(error.message || "")) {
+        throw new Error("Para autorizar administradores, primero aplica neon/admin-management.sql en Neon.");
+      }
+      throw error;
+    }
+    if (data !== true) throw new Error("No se confirmó el alta. Verifica que la cuenta esté creada.");
+    adminForm.reset();
+    profileMessage.textContent = "Administrador autorizado. Ya puede iniciar sesión en JBiker.";
+  } catch (error) {
+    profileMessage.textContent = error.message || "No se pudo autorizar esa cuenta.";
+    profileMessage.dataset.error = "true";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+passwordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const values = new FormData(passwordForm);
+  const currentPassword = String(values.get("currentPassword") || "");
+  const newPassword = String(values.get("newPassword") || "");
+  if (newPassword !== String(values.get("confirmPassword") || "")) {
+    profileMessage.textContent = "La confirmación no coincide con la nueva contraseña.";
+    profileMessage.dataset.error = "true";
+    return;
+  }
+  const button = document.getElementById("password-save");
+  button.disabled = true;
+  profileMessage.textContent = "Actualizando contraseña…";
+  profileMessage.dataset.error = "false";
+  try {
+    const result = await client.auth.changePassword({ currentPassword, newPassword, revokeOtherSessions: true });
+    if (result.error) throw result.error;
+    passwordForm.reset();
+    profileMessage.textContent = "Contraseña actualizada. Se cerrarán las demás sesiones.";
+  } catch (error) {
+    profileMessage.textContent = error.message || "No se pudo actualizar la contraseña.";
+    profileMessage.dataset.error = "true";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+signoutButton.addEventListener("click", async () => {
+  if (saveTimer) clearTimeout(saveTimer);
+  await writeQueue;
+  await client?.auth.signOut();
+  showGate();
+});
+
+window.addEventListener("jbiker:data-changed", (event) => {
+  if (!cloudReady || !currentUser) return;
+  setCloudStatus("Sincronizando…", "pending");
+  if (saveTimer) clearTimeout(saveTimer);
+  const snapshot = JSON.parse(JSON.stringify(event.detail));
+  saveTimer = setTimeout(() => queueSnapshot(snapshot), 500);
+});
+
+if (!createClient) {
+  status("No se pudo cargar el servicio de inicio de sesión. Revisa la conexión a internet.", true);
+} else if (!config.authUrl || !config.dataApiUrl) {
+  status("La conexión con Neon aún no está configurada.", true);
+} else {
+  client = createClient({ auth: { url: config.authUrl }, dataApi: { url: config.dataApiUrl } });
+  status("Ingresa con la cuenta autorizada del administrador JBiker.");
+  client.auth.getSession().then(({ data, error }) => {
+    if (error) throw error;
+    if (data?.user) return enterSession(data.user);
+  }).catch((error) => status(error.message || "No se pudo recuperar la sesión.", true));
+}

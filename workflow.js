@@ -134,7 +134,18 @@
         bike.proximoMantenimientoKm = Number(d.proximoKm) || "";
         bike.proximoMantenimientoFecha = d.proximaFecha || "";
       }
-      order.estado = "Entregada"; order.entregada = new Date().toISOString(); if(order.trabajoIniciado){order.tiempoTrabajoMs=(Number(order.tiempoTrabajoMs)||0)+Math.max(0,Date.now()-Date.parse(order.trabajoIniciado));delete order.trabajoIniciado;} closeModal(); save(); renderOrders(); notify(balance(order) ? `Moto entregada. Saldo pendiente: ${cash(balance(order))}.` : "Moto entregada y pago registrado.");
+      order.estado = "Entregada";
+      order.entregada = new Date().toISOString();
+      const quote = linkedQuote(order);
+      if (quote) {
+        quote.estado = "Entregada";
+        quote.fechaEntrega = order.entregada.slice(0, 10);
+      }
+      if (order.trabajoIniciado) {
+        order.tiempoTrabajoMs = (Number(order.tiempoTrabajoMs) || 0) + Math.max(0, Date.now() - Date.parse(order.trabajoIniciado));
+        delete order.trabajoIniciado;
+      }
+      closeModal(); save(); render(); notify(balance(order) ? `Moto entregada. Saldo pendiente: ${cash(balance(order))}.` : "Moto entregada y pago registrado.");
     };
   }
 
@@ -167,6 +178,11 @@
     let changed = false;
     for (const o of data.ordenes) {
       const q = linkedQuote(o); if (!q) continue;
+      if (o.estado === "Entregada" && q.estado !== "Entregada") {
+        q.estado = "Entregada";
+        q.fechaEntrega = o.entregada ? o.entregada.slice(0, 10) : new Date().toISOString().slice(0, 10);
+        changed = true;
+      }
       if (q.estado === "Aprobada" && o.estado === "Esperando aprobación") { o.estado = "Autorizada"; changed = true; }
       if (q.estado === "Rechazada" && o.estado === "Esperando aprobación") { o.estado = "Cotización rechazada"; changed = true; }
       if (q.estado === "Pendiente" && ["Autorizada", "En reparación"].includes(o.estado)) { o.estado = "Esperando aprobación"; changed = true; }
@@ -193,8 +209,7 @@
       const order = data.ordenes.find(o => o.cotizacionId === q.id || o.id === q.ordenId);
       if (order) {
         const info = document.createElement("small"); info.className="linked-order-note"; info.textContent=`Orden vinculada: ${order.num} · ${order.estado}`; content.insertBefore(info, content.querySelector(".quote-actions"));
-        content.querySelector("[data-deliver]")?.remove();
-        const delivered=[...content.querySelectorAll("[data-status] option")].find(option=>option.textContent==="Entregada"); if(delivered)delivered.disabled=true;
+        if (order.estado === "Entregada") content.querySelector("[data-extra]")?.remove();
       }
       else if (q.estado === "Aprobada") { const b = document.createElement("button"); b.className="text-button"; b.dataset.createOrder=q.id; b.textContent="Convertir en orden de trabajo"; content.querySelector(".quote-actions")?.prepend(b); }
     }
@@ -212,4 +227,3 @@
   document.addEventListener("click", e => { const follow=e.target.closest("[data-followup]"); if(follow){const o=findOrder(follow.dataset.followup),m=o&&getMoto(o.motoId);if(o){const phone=String(o.telefono||m?.telefono||"").replace(/\D/g,"");const destination=phone.length===10?"57"+phone:phone;const message=`Hola ${o.cliente}, queremos saber cómo quedó tu moto ${m?.placa||""} después del servicio en JBiker. Si necesitas algo, estamos atentos.`;window.open(destination?`https://wa.me/${destination}?text=${encodeURIComponent(message)}`:`https://wa.me/?text=${encodeURIComponent(message)}`,"_blank","noopener");}return;} const receive=e.target.closest("[data-receive]"); if(receive)return receiveForm(); const create=e.target.closest("[data-create-order]"); if(create) createOrderFromQuote(create.dataset.createOrder); });
   renderOrders(); decorateQuotes();
 })();
-

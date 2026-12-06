@@ -17,3 +17,6 @@ El esquema usa `workshop_id` y políticas RLS para aislar registros por taller y
 
 No se debe cargar información real de clientes hasta terminar autenticación, configuración RLS, migración y recuperación de cuenta.
 
+---
+
+Copyright © 2026 Jhon Zarate · Desarrollador principal. Todos los derechos reservados.
