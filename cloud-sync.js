@@ -10,8 +10,13 @@ const config = window.JBIKER_NEON_CONFIG || {};
 const gate = document.getElementById("auth-gate");
 const shell = document.getElementById("app-shell");
 const form = document.getElementById("auth-form");
+const resetRequestForm = document.getElementById("reset-request-form");
+const resetPasswordForm = document.getElementById("reset-password-form");
 const statusText = document.getElementById("auth-status");
 const submitButton = document.getElementById("auth-submit");
+const forgotPasswordButton = document.getElementById("forgot-password");
+const authModeToggle = document.getElementById("auth-mode-toggle");
+const authActions = document.getElementById("auth-actions");
 const signoutButton = document.getElementById("cloud-signout");
 const cloudStatus = document.getElementById("cloud-status");
 const accountLabel = document.getElementById("cloud-account");
@@ -31,6 +36,7 @@ let cloudReady = false;
 let saveTimer = 0;
 let writeQueue = Promise.resolve();
 let profileImage = "";
+let passwordResetToken = new URLSearchParams(window.location.search).get("token") || "";
 
 function status(message, isError = false) {
   statusText.textContent = message;
@@ -229,6 +235,11 @@ form.addEventListener("submit", async (event) => {
 function setAuthMode(mode) {
   authMode = mode;
   const signup = mode === "signup";
+  resetRequestForm.hidden = true;
+  resetPasswordForm.hidden = true;
+  form.hidden = false;
+  authActions.hidden = false;
+  forgotPasswordButton.hidden = signup;
   const nameField = document.getElementById("auth-name-field");
   nameField.hidden = !signup;
   nameField.querySelector("input").required = signup;
@@ -242,9 +253,108 @@ function setAuthMode(mode) {
   status(signup ? "Solo el administrador principal puede autorizar cuentas nuevas." : "Ingresa con la cuenta autorizada del administrador JBiker.");
 }
 
-document.getElementById("auth-mode-toggle").addEventListener("click", () => {
+authModeToggle.addEventListener("click", () => {
   setAuthMode(authMode === "signin" ? "signup" : "signin");
 });
+
+/** Shows the recovery email form without exposing whether an account exists. */
+forgotPasswordButton.addEventListener("click", () => {
+  if (authMode !== "signin") return;
+  form.hidden = true;
+  resetPasswordForm.hidden = true;
+  resetRequestForm.hidden = false;
+  authActions.hidden = true;
+  document.getElementById("auth-title").textContent = "Recuperar contraseña";
+  document.getElementById("auth-description").textContent = "Te enviaremos un enlace para crear una contraseña nueva.";
+  resetRequestForm.elements.email.value = String(form.elements.email.value || "").trim();
+  status("Usa el correo de la cuenta administradora.");
+  resetRequestForm.elements.email.focus();
+});
+
+document.getElementById("auth-back-to-signin").addEventListener("click", () => {
+  setAuthMode("signin");
+});
+
+resetRequestForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!client) {
+    status("La conexión segura con Neon aún no está configurada.", true);
+    return;
+  }
+  const email = String(new FormData(resetRequestForm).get("email") || "").trim();
+  const button = document.getElementById("reset-request-submit");
+  button.disabled = true;
+  status("Solicitando el enlace de recuperación…");
+  try {
+    const { error } = await client.auth.requestPasswordReset({
+      email,
+      redirectTo: `${window.location.origin}${window.location.pathname}`,
+    });
+    if (error) throw error;
+    form.elements.email.value = email;
+    resetRequestForm.hidden = true;
+    form.hidden = false;
+    authActions.hidden = false;
+    document.getElementById("auth-title").textContent = "Revisa tu correo";
+    document.getElementById("auth-description").textContent = "Si el correo corresponde a una cuenta, Neon enviará un enlace para restablecer la contraseña.";
+    forgotPasswordButton.hidden = false;
+    authModeToggle.hidden = false;
+    status("Revisa la bandeja de entrada y el correo no deseado. El enlace abrirá JBiker para definir tu contraseña.");
+  } catch (error) {
+    status("No se pudo solicitar el enlace. Verifica que Neon Auth tenga habilitado el envío de correos de recuperación.", true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+resetPasswordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!client) {
+    status("La conexión segura con Neon aún no está configurada.", true);
+    return;
+  }
+  const values = new FormData(resetPasswordForm);
+  const newPassword = String(values.get("newPassword") || "");
+  if (newPassword !== String(values.get("confirmPassword") || "")) {
+    status("La confirmación no coincide con la nueva contraseña.", true);
+    return;
+  }
+  if (!passwordResetToken) {
+    status("El enlace no es válido o ya venció. Solicita uno nuevo.", true);
+    return;
+  }
+  const button = document.getElementById("reset-password-submit");
+  button.disabled = true;
+  status("Actualizando contraseña…");
+  try {
+    const { error } = await client.auth.resetPassword({ newPassword, token: passwordResetToken });
+    if (error) throw error;
+    passwordResetToken = "";
+    window.history.replaceState({}, document.title, window.location.pathname);
+    resetPasswordForm.reset();
+    resetPasswordForm.hidden = true;
+    setAuthMode("signin");
+    document.getElementById("auth-title").textContent = "Contraseña actualizada";
+    document.getElementById("auth-description").textContent = "Inicia sesión con tu nueva contraseña.";
+    status("Contraseña guardada. Ya puedes volver a iniciar sesión.");
+  } catch (error) {
+    status("No se pudo actualizar la contraseña. El enlace puede haber vencido; solicita otro.", true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+if (passwordResetToken) {
+  form.hidden = true;
+  resetRequestForm.hidden = true;
+  resetPasswordForm.hidden = false;
+  authActions.hidden = true;
+  document.getElementById("auth-title").textContent = "Define tu contraseña";
+  document.getElementById("auth-description").textContent = "Crea una contraseña nueva para tu cuenta administradora.";
+  status("La contraseña debe tener al menos 8 caracteres.");
+} else if (new URLSearchParams(window.location.search).get("error")?.toUpperCase() === "INVALID_TOKEN") {
+  status("El enlace de recuperación venció o no es válido. Solicita uno nuevo.", true);
+}
 
 profileOpen.addEventListener("click", () => { profilePanel.hidden = false; });
 document.getElementById("profile-close").addEventListener("click", () => { profilePanel.hidden = true; });

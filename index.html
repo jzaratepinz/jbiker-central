@@ -37,9 +37,25 @@
 </label>
 <button class="btn" id="auth-submit">Iniciar sesión</button>
 </form>
+<form class="auth-form" id="reset-request-form" hidden>
+<label>Correo del administrador<input name="email" type="email" autocomplete="username" required>
+</label>
+<button class="btn" id="reset-request-submit">Enviar enlace de recuperación</button>
+<button class="auth-link" type="button" id="auth-back-to-signin">Volver al inicio de sesión</button>
+</form>
+<form class="auth-form" id="reset-password-form" hidden>
+<label>Nueva contraseña<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+</label>
+<label>Confirmar contraseña<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+</label>
+<button class="btn" id="reset-password-submit">Guardar nueva contraseña</button>
+</form>
 <p class="auth-status" id="auth-status" role="status">
 </p>
+<div class="auth-actions" id="auth-actions">
+<button class="auth-link" type="button" id="forgot-password">Olvidé mi contraseña</button>
 <button class="auth-link" type="button" id="auth-mode-toggle">Solicitar una cuenta</button>
+</div>
 <footer class="auth-credit">© 2026 Jhon Zarate · Desarrollador principal</footer>
 </section>
 </div>
@@ -443,7 +459,7 @@
 </script>
 <script defer src="./neon-config.js?v=4">
 </script>
-<script type="module" src="./cloud-sync.js?v=4">
+<script type="module" src="./cloud-sync.js?v=5">
 </script>
 <script defer src="./pwa.js?v=1">
 </script>

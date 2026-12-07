@@ -20,6 +20,7 @@ Aplicación web progresiva (PWA) para administrar motos, clientes, cotizaciones 
 - Caja con pagos, gastos, compras, movimientos de inventario y exportación CSV.
 - Respaldo de datos en JSON para descargar e importar manualmente.
 - Interfaz responsive e instalable como PWA en móviles y escritorio.
+- Recuperación de contraseña del administrador por enlace enviado al correo y formulario seguro de nueva contraseña.
 
 ## Estructura
 

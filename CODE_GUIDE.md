@@ -80,6 +80,9 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | `data-backup`, `#export-backup`, `#import-backup` | `operations.js` | Abre respaldo, descarga JSON o restaura una copia después de confirmar reemplazo. |
 | `#install-app` | `pwa.js` | Invoca instalación del navegador o muestra pasos de instalación manual para iPhone. |
 | `#auth-submit`, `#auth-mode-toggle` | `cloud-sync.js` | Inicia sesión o solicita una cuenta; las cuentas nuevas no acceden sin autorización. |
+| `#forgot-password`, `#reset-request-form` | `cloud-sync.js` | Solicita por correo un enlace de recuperación para la cuenta administradora; el mensaje evita confirmar si una cuenta existe. |
+| `#auth-back-to-signin` | `cloud-sync.js` | Vuelve al formulario de inicio sin solicitar un enlace. |
+| `#reset-password-form` | `cloud-sync.js` | Recibe el token del enlace, valida y guarda la nueva contraseña en Neon Auth. |
 | `#profile-open`, `#profile-close` | `cloud-sync.js` | Abre/cierra el panel de perfil. |
 | `#profile-save` | `cloud-sync.js` | Guarda nombre y foto de perfil en Neon Auth. |
 | `#admin-add` | `cloud-sync.js` | Autoriza una cuenta existente mediante la función de base de datos, solo si la sesión tiene rol principal. |
@@ -94,7 +97,7 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 
 | Formulario | Obligatorios | Opcionales / comportamiento |
 |---|---|---|
-| Acceso (`#auth-form`) | Correo, contraseña (mínimo 8). En modo solicitud, nombre. | La solicitud de cuenta no otorga acceso automáticamente. |
+| Acceso (`#auth-form`) | Correo, contraseña (mínimo 8). En modo solicitud, nombre. | Recuperación: correo válido; cambio desde enlace: token activo, contraseña nueva y confirmación (8–128 caracteres). La solicitud de cuenta no otorga acceso automáticamente. |
 | Perfil (`#profile-form`) | Nombre. | Foto de perfil; se reduce en el dispositivo antes de guardarse. |
 | Alta de administrador (`#admin-form`) | Correo de cuenta Neon ya creada. | Solo se muestra al administrador principal. |
 | Cambio de contraseña (`#password-form`) | Contraseña actual, nueva y confirmación; mínimo 8 caracteres. | La confirmación debe coincidir. |
@@ -122,7 +125,7 @@ Las funciones privadas se nombran aquí para que sus referencias puedan buscarse
 | `moto-card.js` | `loadScript`, `openMotoForm`, `openAdditionalForm`, `normalizeText`, `extractSection`, `readVehicleCard`; auxiliares `loadImageCanvas`, `rotateCanvas`, `thresholdCanvas`, `cardStrip`, `firstWords`, `take`, `parseCardFields`, `readPdf417`, `setReadStatus` | Leer frente/reverso, normalizar OCR, llenar campos editables y gestionar datos de moto/adicionales. |
 | `workflow.js` | `nextNumber`, `compressPhoto`, `receiveForm`, `quoteFromOrder`, `addPartForm`, `diagnosisForm`, `deliveryForm`, `renderOrders`, `syncOrderQuotes`, `decorateQuotes`, `createOrderFromQuote`; auxiliares `findOrder`, `linkedQuote`, `total`, `paid`, `balance`, `bikeName`, `point` | Orquestar estados de orden, archivos de recepción, pagos e inventario consumido. |
 | `operations.js` | `showForm`, `dateAfter`, `appointmentForm`, `expenseForm`, `purchaseForm`, `backupForm`, `exportBackup`, `importBackup`, `renderAgenda`, `renderHistory`, `maintenanceForm`, `renderFinance`, `renderBoard`, `decorateQuoteActions`, `requestQuoteApproval`, `remindAppointment`, `remindMaintenance`, `openWhatsApp`, `exportCsv`, `renderOperations`, `receivePurchase`; auxiliares `$`, `$$`, `today`, `orderById`, `orderTotal` | Agenda, recordatorios prellenados de WhatsApp, mantenimiento, caja, compras, exportaciones y tablero. WhatsApp abre el borrador; el administrador confirma el envío. |
-| `cloud-sync.js` | `status`, `setCloudStatus`, `emptyData`, `normalizeData`, `setProfile`, `showApp`, `showGate`, `publishData`, `assertAdmin`, `upsertSnapshot`, `queueSnapshot`, `loadUserData`, `enterSession`, `setAuthMode` | Estado de sesión, acceso por rol, carga y persistencia Neon, perfil y mensajes. |
+| `cloud-sync.js` | `status`, `setCloudStatus`, `emptyData`, `normalizeData`, `setProfile`, `showApp`, `showGate`, `publishData`, `assertAdmin`, `upsertSnapshot`, `queueSnapshot`, `loadUserData`, `enterSession`, `setAuthMode` | Estado de sesión, acceso por rol, carga y persistencia Neon, perfil, solicitud de recuperación y cambio de contraseña con token. |
 | `pwa.js` | manejador de `beforeinstallprompt`, `appinstalled`, clic de `#install-app` | Instala la PWA o presenta pasos manuales; registra el service worker. |
 | `ui-controls.js` | manejadores de clic en fondo, Escape, `#menu-toggle`, `.nav` y `#home-logo` | Cierra ventanas y controla navegación móvil. |
 | `service-worker.js` | manejadores `install`, `activate`, `fetch` | Precachea la carcasa, elimina cachés anteriores y entrega archivos offline. |
