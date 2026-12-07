@@ -82,6 +82,7 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | `data-backup`, `#export-backup`, `#import-backup` | `operations.js` | Abre respaldo, descarga JSON o restaura una copia después de confirmar reemplazo. |
 | `#install-app` | `pwa.js` | Invoca instalación del navegador o muestra pasos de instalación manual para iPhone. |
 | `#auth-submit`, `#auth-mode-toggle` | `cloud-sync.js` | Inicia sesión o solicita una cuenta; las cuentas nuevas no acceden sin autorización. |
+| `#dashboard-greeting` | `cloud-sync.js` | Saluda por el nombre del administrador con sesión activa. Usa el correo como alternativa si la cuenta no tiene nombre configurado. |
 | `#forgot-password`, `#reset-request-form` | `cloud-sync.js` | Solicita por correo un enlace de recuperación para la cuenta administradora; el mensaje evita confirmar si una cuenta existe. |
 | `#auth-back-to-signin` | `cloud-sync.js` | Vuelve al formulario de inicio sin solicitar un enlace. |
 | `#reset-password-form` | `cloud-sync.js` | Recibe el token del enlace, valida y guarda la nueva contraseña en Neon Auth. |

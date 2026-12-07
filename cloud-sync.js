@@ -70,6 +70,8 @@ function normalizeData(value) {
 
 function setProfile(user) {
   const name = user?.name || user?.email || "Administrador";
+  const greetingName = name.trim().split(/\s+/)[0];
+  document.getElementById("dashboard-greeting").textContent = `Hola, ${greetingName} 👋`;
   accountLabel.textContent = user?.email || "";
   document.getElementById("profile-name-short").textContent = name;
   document.getElementById("profile-summary-name").textContent = name;

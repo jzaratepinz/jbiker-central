@@ -3,19 +3,19 @@
  * Desarrollador principal: Jhon Zarate.
  * Keeps the app shell available offline and refreshes it on each version bump.
  */
-const CACHE_NAME = "jbiker-central-shell-v32";
+const CACHE_NAME = "jbiker-central-shell-v33";
 const SHELL = [
   "./",
   "./index.html",
   "./styles.css?v=5",
-  "./jbiker-theme.css?v=2",
+  "./jbiker-theme.css?v=3",
   "./app.js?v=3",
   "./quotes.js?v=2",
   "./moto-card.js?v=18",
   "./workflow.js?v=8",
   "./operations.js?v=5",
   "./neon-config.js?v=4",
-  "./cloud-sync.js?v=8",
+  "./cloud-sync.js?v=9",
   "./pwa.js?v=1",
   "./ui-controls.js?v=4",
   "./manifest.webmanifest?v=1",
