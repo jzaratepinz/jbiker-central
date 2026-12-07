@@ -32,7 +32,21 @@ menuButton.addEventListener("click", () => {
 });
 
 navigation.addEventListener("click", (event) => {
-  if (event.target.closest("[data-view]")) closeSidebar();
+  const button = event.target.closest("[data-view]");
+  if (!button) return;
+
+  // Keep navigation usable if an older cached app.js is still loaded.
+  if (typeof window.go === "function") {
+    window.go(button.dataset.view);
+  } else {
+    const labels = { inicio: "Resumen", motos: "Motos", ordenes: "Órdenes", tablero: "Tablero", repuestos: "Repuestos", cotizaciones: "Cotizaciones", agenda: "Agenda", historial: "Historial", finanzas: "Finanzas" };
+    if (labels[button.dataset.view]) {
+      document.querySelectorAll(".view").forEach((view) => view.classList.toggle("active", view.id === `v-${button.dataset.view}`));
+      document.querySelectorAll(".nav [data-view]").forEach((item) => item.classList.toggle("active", item.dataset.view === button.dataset.view));
+      document.getElementById("crumb").textContent = labels[button.dataset.view];
+    }
+  }
+  closeSidebar();
 });
 
 document.getElementById("home-logo").addEventListener("click", () => {

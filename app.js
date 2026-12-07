@@ -156,7 +156,7 @@ window.openForm = openForm;
 document.addEventListener("click", (event) => {
   const target = event.target;
   const view = target.closest("[data-view]");
-  if (view) go(view.dataset.view);
+  if (view && !view.closest(".nav")) go(view.dataset.view);
   const navigate = target.closest("[data-goto]");
   if (navigate) go(navigate.dataset.goto);
   const create = target.closest("[data-new]");
