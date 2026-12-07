@@ -85,6 +85,8 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | `#reset-password-form` | `cloud-sync.js` | Recibe el token del enlace, valida y guarda la nueva contraseña en Neon Auth. |
 | `#profile-open`, `#profile-close` | `cloud-sync.js` | Abre/cierra el panel de perfil. |
 | `#profile-save` | `cloud-sync.js` | Guarda nombre y foto de perfil en Neon Auth. |
+| `#admin-profiles` | `cloud-sync.js` | Muestra perfiles autorizados con nombre, correo, rol y foto; solo se carga para el administrador principal. |
+| `.admin-profile-revoke` | `cloud-sync.js` | Revoca el acceso JBiker del perfil elegido; no elimina su cuenta Neon y requiere confirmación. |
 | `#admin-add` | `cloud-sync.js` | Autoriza una cuenta existente mediante la función de base de datos, solo si la sesión tiene rol principal. |
 | `#password-save` | `cloud-sync.js` | Verifica la contraseña actual y actualiza la nueva; cierra otras sesiones. |
 | `#cloud-signout` | `cloud-sync.js` | Espera las escrituras pendientes y cierra la sesión. |
@@ -99,7 +101,7 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 |---|---|---|
 | Acceso (`#auth-form`) | Correo, contraseña (mínimo 8). En modo solicitud, nombre. | Recuperación: correo válido; cambio desde enlace: token activo, contraseña nueva y confirmación (8–128 caracteres). La solicitud de cuenta no otorga acceso automáticamente. |
 | Perfil (`#profile-form`) | Nombre. | Foto de perfil; se reduce en el dispositivo antes de guardarse. |
-| Alta de administrador (`#admin-form`) | Correo de cuenta Neon ya creada. | Solo se muestra al administrador principal. |
+| Administración de perfiles (`#admin-form`) | Correo de cuenta Neon ya creada para autorizarla. | Solo la cuenta principal consulta la lista y puede revocar perfiles administradores. |
 | Cambio de contraseña (`#password-form`) | Contraseña actual, nueva y confirmación; mínimo 8 caracteres. | La confirmación debe coincidir. |
 | Moto (`openMotoForm`) | Propietario, teléfono, placa, marca, línea, año modelo. | Cilindraje, color, clase, servicio, combustible, capacidad, motor y VIN/chasis; OCR solo propone valores. |
 | Repuesto (`openForm`) | Nombre, referencia, aplicación y precio; al crear, existencias iniciales. | En edición no se modifica stock: usar ajuste para guardar movimiento. |
@@ -125,12 +127,12 @@ Las funciones privadas se nombran aquí para que sus referencias puedan buscarse
 | `moto-card.js` | `loadScript`, `openMotoForm`, `openAdditionalForm`, `normalizeText`, `extractSection`, `readVehicleCard`; auxiliares `loadImageCanvas`, `rotateCanvas`, `thresholdCanvas`, `cardStrip`, `firstWords`, `take`, `parseCardFields`, `readPdf417`, `setReadStatus` | Leer frente/reverso, normalizar OCR, llenar campos editables y gestionar datos de moto/adicionales. |
 | `workflow.js` | `nextNumber`, `compressPhoto`, `receiveForm`, `quoteFromOrder`, `addPartForm`, `diagnosisForm`, `deliveryForm`, `renderOrders`, `syncOrderQuotes`, `decorateQuotes`, `createOrderFromQuote`; auxiliares `findOrder`, `linkedQuote`, `total`, `paid`, `balance`, `bikeName`, `point` | Orquestar estados de orden, archivos de recepción, pagos e inventario consumido. |
 | `operations.js` | `showForm`, `dateAfter`, `appointmentForm`, `expenseForm`, `purchaseForm`, `backupForm`, `exportBackup`, `importBackup`, `renderAgenda`, `renderHistory`, `maintenanceForm`, `renderFinance`, `renderBoard`, `decorateQuoteActions`, `requestQuoteApproval`, `remindAppointment`, `remindMaintenance`, `openWhatsApp`, `exportCsv`, `renderOperations`, `receivePurchase`; auxiliares `$`, `$$`, `today`, `orderById`, `orderTotal` | Agenda, recordatorios prellenados de WhatsApp, mantenimiento, caja, compras, exportaciones y tablero. WhatsApp abre el borrador; el administrador confirma el envío. |
-| `cloud-sync.js` | `status`, `setCloudStatus`, `emptyData`, `normalizeData`, `setProfile`, `showApp`, `showGate`, `publishData`, `assertAdmin`, `upsertSnapshot`, `queueSnapshot`, `loadUserData`, `enterSession`, `setAuthMode` | Estado de sesión, acceso por rol, carga y persistencia Neon, perfil, solicitud de recuperación y cambio de contraseña con token. |
+| `cloud-sync.js` | `status`, `setCloudStatus`, `emptyData`, `normalizeData`, `setProfile`, `showApp`, `showGate`, `publishData`, `assertAdmin`, `upsertSnapshot`, `queueSnapshot`, `loadUserData`, `enterSession`, `setAuthMode`, `loadAdminProfiles`, `revokeAdminProfile` | Estado de sesión, acceso por rol, carga y persistencia Neon, perfil y administración principal de perfiles autorizados. |
 | `pwa.js` | manejador de `beforeinstallprompt`, `appinstalled`, clic de `#install-app` | Instala la PWA o presenta pasos manuales; registra el service worker. |
 | `ui-controls.js` | manejadores de clic en fondo, Escape, `#menu-toggle`, `.nav` y `#home-logo` | Cierra ventanas y controla navegación móvil. |
 | `service-worker.js` | manejadores `install`, `activate`, `fetch` | Precachea la carcasa, elimina cachés anteriores y entrega archivos offline. |
 
-La opción de autorizar otras cuentas necesita que el administrador aplique `neon/admin-management.sql` en Neon. La aplicación no ejecuta migraciones SQL desde el navegador.
+La gestión de perfiles necesita aplicar `neon/admin-management.sql` en Neon. Esta migración agrega la lista de perfiles y la revocación de acceso; solo el rol principal puede invocar esas funciones. La aplicación no ejecuta migraciones SQL desde el navegador.
 
 ## Selectores CSS
 
@@ -412,3 +414,4 @@ Cada fila de la referencia generada al final incluye el selector exacto y las pr
 ## Copyright en la interfaz
 
 La pantalla de acceso, pie principal, pie del panel lateral, vista de impresión, cada página del PDF y los metadatos de instalación muestran **© 2026 Jhon Zarate · Desarrollador principal**. Los archivos de código, SQL y documentación llevan el mismo crédito en su encabezado o pie.
+

@@ -14,7 +14,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 <title>JBiker Central | J Biker</title>
-<link rel="stylesheet" href="./styles.css?v=1">
+<link rel="stylesheet" href="./styles.css?v=2">
 </head>
 <body>
 <div class="auth-gate" id="auth-gate">
@@ -398,7 +398,7 @@
 <small id="profile-email" class="profile-note">
 </small>
 </div>
-<button type="button" class="profile-close" id="profile-close" aria-label="Cerrar perfil">├ù</button>
+<button type="button" class="profile-close" id="profile-close" aria-label="Cerrar perfil">×</button>
 </div>
 <form class="profile-form" id="profile-form">
 <div class="profile-row">
@@ -412,24 +412,27 @@
 </form>
 <section id="admin-management" hidden>
 <hr>
-<h3>Administradores del taller</h3>
-<p class="profile-note">La cuenta debe existir. Al autorizarla podr├í administrar todas las motos, cotizaciones y ├│rdenes de JBiker.</p>
+<h3>Administrar perfiles</h3>
+<p class="profile-note">Consulta quién tiene acceso al taller. Puedes autorizar nuevas cuentas o revocar el acceso de un administrador.</p>
+<div class="admin-profiles" id="admin-profiles" aria-live="polite">
+<p class="profile-note">Cargando perfiles…</p>
+</div>
 <form class="profile-form" id="admin-form">
-<label>Correo de la cuenta<input id="admin-email" name="adminEmail" type="email" autocomplete="off" required>
+<label>Correo de una cuenta JBiker<input id="admin-email" name="adminEmail" type="email" autocomplete="off" required>
 </label>
-<button class="btn light" id="admin-add" type="submit">Autorizar administrador</button>
+<button class="btn light" id="admin-add" type="submit">Autorizar perfil</button>
 </form>
 </section>
 <hr>
 <form class="profile-form" id="password-form">
-<h3>Cambiar contrase├▒a</h3>
-<label>Contrase├▒a actual<input name="currentPassword" type="password" autocomplete="current-password" required>
+<h3>Cambiar contraseña</h3>
+<label>Contraseña actual<input name="currentPassword" type="password" autocomplete="current-password" required>
 </label>
-<label>Nueva contrase├▒a<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required>
+<label>Nueva contraseña<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required>
 </label>
-<label>Confirmar nueva contrase├▒a<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required>
+<label>Confirmar nueva contraseña<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required>
 </label>
-<button class="btn light" id="password-save" type="submit">Actualizar contrase├▒a</button>
+<button class="btn light" id="password-save" type="submit">Actualizar contraseña</button>
 </form>
 <p class="profile-message" id="profile-message" role="status">
 </p>
@@ -459,7 +462,7 @@
 </script>
 <script defer src="./neon-config.js?v=4">
 </script>
-<script type="module" src="./cloud-sync.js?v=5">
+<script type="module" src="./cloud-sync.js?v=6">
 </script>
 <script defer src="./pwa.js?v=1">
 </script>
@@ -467,6 +470,7 @@
 </script>
 </body>
 </html>
+
 
 
 

@@ -39,7 +39,7 @@ Aplicación web progresiva (PWA) para administrar motos, clientes, cotizaciones 
 | `manifest.webmanifest` | Nombre, apariencia, iconos y modo de instalación. |
 | `neon/schema.sql` | Esquema inicial PostgreSQL para el proyecto Neon JBiker. |
 | `neon/cloud-sync.sql` | Tabla JSON por usuario y políticas RLS para la sincronización Neon. |
-| `neon/admin-management.sql` | Función pendiente para que el administrador principal autorice cuentas nuevas. |
+| `neon/admin-management.sql` | Funciones para consultar perfiles, autorizar cuentas y revocar accesos desde el perfil principal. |
 | `cloud-sync.js` | Inicio de sesión y sincronización local con Neon Data API. |
 | `neon-config.js` | URL pública de Neon; no contiene secretos de PostgreSQL. |
 | `NEON_SETUP.md` | Estado y pasos de configuración segura de Neon. |
@@ -63,7 +63,7 @@ La solicitud de aprobación abre WhatsApp con un mensaje para que el cliente res
 
 ## Datos, respaldo y sincronización
 
-La app requiere iniciar sesión con una cuenta autorizada por el administrador principal. Neon Auth y Data API están activados; RLS bloquea las cuentas no autorizadas. La sincronización guarda una copia local y otra en Neon; antes de transferir datos previos del navegador, la app pide confirmación. El perfil permite guardar nombre y foto y cambiar la contraseña; el principal puede autorizar otras cuentas existentes.
+La app requiere iniciar sesión con una cuenta autorizada por el administrador principal. Neon Auth y Data API están activados; RLS bloquea las cuentas no autorizadas. La sincronización guarda una copia local y otra en Neon; antes de transferir datos previos del navegador, la app pide confirmación. El perfil permite guardar nombre y foto y cambiar la contraseña. El principal puede consultar perfiles, autorizar cuentas existentes y revocar su acceso sin eliminar la cuenta Neon.
 
 Las fotografías de recepción se reducen y se guardan dentro del registro local. Las imágenes/documentos de lectura OCR se procesan en el dispositivo; se recomienda verificar y corregir manualmente los campos extraídos.
 
@@ -77,3 +77,4 @@ Al cambiar los archivos estáticos, actualiza sus parámetros `?v=` en `index.ht
 
 Copyright © 2026 Jhon Zarate. Todos los derechos reservados.
 Desarrollador principal: Jhon Zarate.
+

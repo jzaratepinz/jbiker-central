@@ -27,6 +27,7 @@ const passwordForm = document.getElementById("password-form");
 const profileMessage = document.getElementById("profile-message");
 const adminForm = document.getElementById("admin-form");
 const adminManagement = document.getElementById("admin-management");
+const adminProfiles = document.getElementById("admin-profiles");
 
 let client = null;
 let currentUser = null;
@@ -36,6 +37,7 @@ let cloudReady = false;
 let saveTimer = 0;
 let writeQueue = Promise.resolve();
 let profileImage = "";
+let isPrincipalAdmin = false;
 let passwordResetToken = new URLSearchParams(window.location.search).get("token") || "";
 
 function status(message, isError = false) {
@@ -186,6 +188,7 @@ async function enterSession(user) {
   await assertAdmin();
   const { data: isPrincipal, error: principalError } = await client.rpc("is_jbiker_principal");
   if (principalError) throw principalError;
+  isPrincipalAdmin = isPrincipal === true;
   adminManagement.hidden = isPrincipal !== true;
   const { data: ownerId, error: ownerError } = await client.rpc("jbiker_principal_id");
   if (ownerError) throw ownerError;
@@ -356,7 +359,10 @@ if (passwordResetToken) {
   status("El enlace de recuperación venció o no es válido. Solicita uno nuevo.", true);
 }
 
-profileOpen.addEventListener("click", () => { profilePanel.hidden = false; });
+profileOpen.addEventListener("click", () => {
+  profilePanel.hidden = false;
+  if (isPrincipalAdmin) loadAdminProfiles();
+});
 document.getElementById("profile-close").addEventListener("click", () => { profilePanel.hidden = true; });
 profilePanel.addEventListener("click", (event) => {
   if (event.target === profilePanel) profilePanel.hidden = true;
@@ -387,6 +393,96 @@ document.getElementById("profile-photo").addEventListener("change", async (event
     profileMessage.dataset.error = "true";
   }
 });
+
+/** Loads account profiles visible to the principal and builds the list without HTML injection. */
+async function loadAdminProfiles() {
+  if (!isPrincipalAdmin || !adminProfiles) return;
+  adminProfiles.replaceChildren();
+  const loading = document.createElement("p");
+  loading.className = "profile-note";
+  loading.textContent = "Cargando perfiles…";
+  adminProfiles.append(loading);
+
+  const { data, error } = await client.rpc("jbiker_list_admins");
+  if (error) {
+    adminProfiles.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "profile-note profile-error";
+    message.textContent = /jbiker_list_admins|schema cache|function.*does not exist/i.test(error.message || "")
+      ? "Falta aplicar neon/admin-management.sql en Neon para activar la administración de perfiles."
+      : error.message || "No se pudieron cargar los perfiles.";
+    adminProfiles.append(message);
+    return;
+  }
+
+  if (!Array.isArray(data) || data.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "profile-note";
+    empty.textContent = "No hay perfiles administradores registrados.";
+    adminProfiles.append(empty);
+    return;
+  }
+
+  data.forEach((profile) => {
+    const card = document.createElement("article");
+    card.className = "admin-profile-card";
+    const avatar = document.createElement("img");
+    avatar.className = "admin-profile-avatar";
+    avatar.alt = "";
+    const image = String(profile.profile_image || "");
+    if (/^data:image\/(?:jpeg|png|webp);base64,/i.test(image) || /^https:\/\//i.test(image)) {
+      avatar.src = image;
+    } else {
+      avatar.hidden = true;
+    }
+
+    const details = document.createElement("div");
+    details.className = "admin-profile-details";
+    const name = document.createElement("strong");
+    name.textContent = profile.display_name || profile.email || "Administrador";
+    const email = document.createElement("span");
+    email.textContent = profile.email || "Correo no disponible";
+    const role = document.createElement("span");
+    role.className = "admin-profile-role";
+    role.textContent = profile.role === "principal" ? "Administrador principal" : "Administrador";
+    details.append(name, email, role);
+    card.append(avatar, details);
+
+    if (profile.role !== "principal") {
+      const revoke = document.createElement("button");
+      revoke.type = "button";
+      revoke.className = "btn danger admin-profile-revoke";
+      revoke.textContent = "Revocar acceso";
+      revoke.setAttribute("aria-label", `Revocar acceso a ${profile.display_name || profile.email || "este perfil"}`);
+      revoke.addEventListener("click", () => revokeAdminProfile(profile));
+      card.append(revoke);
+    }
+    adminProfiles.append(card);
+  });
+}
+
+/** Revokes only the selected admin's JBiker access; their Neon Auth account remains intact. */
+async function revokeAdminProfile(profile) {
+  const label = profile.display_name || profile.email || "este perfil";
+  if (!window.confirm(`¿Revocar el acceso de ${label} a JBiker? Su cuenta no se eliminará y se podrá autorizar de nuevo.`)) return;
+  profileMessage.textContent = "Revocando acceso…";
+  profileMessage.dataset.error = "false";
+  try {
+    const { data, error } = await client.rpc("jbiker_revoke_admin", { admin_user_id: profile.user_id });
+    if (error) {
+      if (/jbiker_revoke_admin|schema cache|function.*does not exist/i.test(error.message || "")) {
+        throw new Error("Falta aplicar neon/admin-management.sql en Neon para activar la administración de perfiles.");
+      }
+      throw error;
+    }
+    if (data !== true) throw new Error("No se pudo confirmar el cambio de acceso.");
+    profileMessage.textContent = `Se revocó el acceso de ${label}.`;
+    await loadAdminProfiles();
+  } catch (error) {
+    profileMessage.textContent = error.message || "No se pudo revocar el acceso.";
+    profileMessage.dataset.error = "true";
+  }
+}
 
 profileForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -433,6 +529,7 @@ adminForm.addEventListener("submit", async (event) => {
     if (data !== true) throw new Error("No se confirmó el alta. Verifica que la cuenta esté creada.");
     adminForm.reset();
     profileMessage.textContent = "Administrador autorizado. Ya puede iniciar sesión en JBiker.";
+    await loadAdminProfiles();
   } catch (error) {
     profileMessage.textContent = error.message || "No se pudo autorizar esa cuenta.";
     profileMessage.dataset.error = "true";
@@ -495,3 +592,4 @@ if (!createClient) {
     if (data?.user) return enterSession(data.user);
   }).catch((error) => status(error.message || "No se pudo recuperar la sesión.", true));
 }
+
