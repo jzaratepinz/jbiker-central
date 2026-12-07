@@ -93,6 +93,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand-orange); b
 .auth-brand-emblem { width: 50px; height: 50px; object-fit: contain; }
 .auth-link { color: var(--brand-orange-deep); }
 .auth-link:hover { color: var(--brand-ink); }
+.auth-form label[hidden] { display: none !important; }
 .auth-status { color: var(--brand-muted) !important; }
 .auth-status[data-error="true"] { color: #b13d2c !important; }
 .profile-panel { background: rgba(17,18,22,.62); }
