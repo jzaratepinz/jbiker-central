@@ -27,7 +27,9 @@ Aplicación web progresiva (PWA) para administrar motos, clientes, cotizaciones 
 | Archivo | Responsabilidad |
 | --- | --- |
 | `index.html` | Estructura HTML, formularios de acceso/perfil y contenedores de cada pantalla. No contiene CSS ni lógica inline. |
-| `styles.css` | Estilos, componentes, ventanas modales, tablas, estados, tipografía y reglas responsive. |
+| `styles.css` | Estilos base, componentes y reglas responsive. |
+| `jbiker-theme.css` | Rediseño visual JBiker: carbón, naranja fuego, acentos metálicos, perfil y facturas responsive. |
+| `icons/jbiker-logo.png`, `icons/jbiker-emblem.png` | Logo transparente para la interfaz, las cotizaciones y los iconos instalables. |
 | `app.js` | Modelo compartido, almacenamiento local, navegación, resumen, búsquedas, inventario y formularios de motos/repuestos. |
 | `quotes.js` | Cotizaciones, conceptos, cálculos, vista previa, PDF, descarga y compartir por WhatsApp. |
 | `pwa.js` | Instalación de la PWA y registro del service worker. |
@@ -63,7 +65,7 @@ La solicitud de aprobación abre WhatsApp con un mensaje para que el cliente res
 
 ## Datos, respaldo y sincronización
 
-La app requiere iniciar sesión con una cuenta autorizada por el administrador principal. Neon Auth y Data API están activados; RLS bloquea las cuentas no autorizadas. La sincronización guarda una copia local y otra en Neon; antes de transferir datos previos del navegador, la app pide confirmación. El perfil permite guardar nombre y foto y cambiar la contraseña. El principal puede consultar perfiles, autorizar cuentas existentes y revocar su acceso sin eliminar la cuenta Neon.
+La app requiere iniciar sesión con una cuenta autorizada por el administrador principal. Neon Auth y Data API están activados; RLS bloquea las cuentas no autorizadas. La sincronización guarda una copia local y otra en Neon; antes de transferir datos previos del navegador, la app pide confirmación. El perfil permite guardar nombre y foto y cambiar la contraseña. El principal puede consultar perfiles, autorizar cuentas existentes, enviar a cada administrador un enlace de recuperación y revocar su acceso sin eliminar la cuenta Neon.
 
 Las fotografías de recepción se reducen y se guardan dentro del registro local. Las imágenes/documentos de lectura OCR se procesan en el dispositivo; se recomienda verificar y corregir manualmente los campos extraídos.
 
@@ -77,4 +79,3 @@ Al cambiar los archivos estáticos, actualiza sus parámetros `?v=` en `index.ht
 
 Copyright © 2026 Jhon Zarate. Todos los derechos reservados.
 Desarrollador principal: Jhon Zarate.
-

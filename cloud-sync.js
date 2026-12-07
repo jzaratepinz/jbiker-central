@@ -492,16 +492,48 @@ async function loadAdminProfiles() {
     card.append(avatar, details);
 
     if (profile.role !== "principal") {
+      const actions = document.createElement("div");
+      actions.className = "admin-profile-actions";
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "btn light admin-profile-reset";
+      reset.textContent = "Enviar enlace de contraseña";
+      reset.setAttribute("aria-label", `Enviar enlace para cambiar la contraseña de ${profile.display_name || profile.email || "este perfil"}`);
+      reset.addEventListener("click", () => sendAdminPasswordReset(profile, reset));
       const revoke = document.createElement("button");
       revoke.type = "button";
       revoke.className = "btn danger admin-profile-revoke";
       revoke.textContent = "Revocar acceso";
       revoke.setAttribute("aria-label", `Revocar acceso a ${profile.display_name || profile.email || "este perfil"}`);
       revoke.addEventListener("click", () => revokeAdminProfile(profile));
-      card.append(revoke);
+      actions.append(reset, revoke);
+      card.append(actions);
     }
     adminProfiles.append(card);
   });
+}
+
+/** Sends the selected administrator a Neon Auth password recovery link. */
+async function sendAdminPasswordReset(profile, button) {
+  if (!isPrincipalAdmin || !profile.email) return;
+  const label = profile.display_name || profile.email;
+  if (!window.confirm(`Se enviará a ${profile.email} un enlace para que cambie su contraseña. ¿Continuar?`)) return;
+  button.disabled = true;
+  profileMessage.textContent = `Enviando enlace a ${profile.email}…`;
+  profileMessage.dataset.error = "false";
+  try {
+    const { error } = await client.auth.requestPasswordReset({
+      email: profile.email,
+      redirectTo: `${window.location.origin}${window.location.pathname}`,
+    });
+    if (error) throw error;
+    profileMessage.textContent = `Se envió el enlace de cambio de contraseña a ${label}.`;
+  } catch (error) {
+    profileMessage.textContent = error.message || "No se pudo enviar el enlace de contraseña.";
+    profileMessage.dataset.error = "true";
+  } finally {
+    button.disabled = false;
+  }
 }
 
 /** Revokes only the selected admin's JBiker access; their Neon Auth account remains intact. */

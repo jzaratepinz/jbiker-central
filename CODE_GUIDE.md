@@ -9,13 +9,15 @@ Esta guía explica qué contiene cada archivo, qué hace cada función y qué si
 | Archivo | Qué contiene |
 |---|---|
 | `index.html` | Estructura de acceso, panel, navegación, secciones y formularios de cuenta/perfil. No incluye bloques CSS ni JavaScript inline. |
-| `styles.css` | Colores, disposición, tipografía, estados, modales, formularios, impresión y diseño responsive. El catálogo de selectores está al final de esta guía. |
+| `styles.css` | Estilos base de disposición, tipografía, estados, modales, formularios e impresión. |
+| `jbiker-theme.css` | Sistema visual de marca responsive cargado después de los estilos base; carbón, naranja fuego y acentos metálicos. |
+| `icons/jbiker-logo.png`, `icons/jbiker-emblem.png` | Logotipo transparente y emblema usados en la interfaz, la PWA y las cotizaciones. |
 | `app.js` | Datos de motos, repuestos y cotizaciones; utilidades comunes; navegación; resumen con órdenes activas y citas de hoy; búsqueda; filtros; alta/edición de repuestos; confirmación de borrado. |
 | `quotes.js` | Alta de cotización, plantillas, cálculo de totales, vista previa, creación/descarga del PDF y compartir por WhatsApp. |
 | `moto-card.js` | Alta/edición de motos, validación de placa duplicada, lectura asistida OCR/PDF417 y trabajos adicionales de cotización. |
 | `workflow.js` | Recepción, checklist, fotos, firma, cotización desde orden, diagnóstico, consumo de repuestos, temporizador, estados, pago y entrega. |
 | `operations.js` | Agenda, historial, recordatorios, tablero, gastos, compras, caja, exportación y respaldo. |
-| `cloud-sync.js` | Inicio/cierre de sesión, validación de administrador, sincronización Neon, perfil, foto, cambio de contraseña y autorización del administrador principal. |
+| `cloud-sync.js` | Inicio/cierre de sesión, validación de administrador, sincronización Neon, perfil, foto, recuperación de contraseña y gestión de accesos de la cuenta principal. |
 | `neon-config.js` | URLs públicas de Neon Auth y Data API. No contiene contraseña de base de datos. |
 | `pwa.js` | Botón de instalación y registro del service worker. |
 | `ui-controls.js` | Menú móvil, logo de regreso al resumen, Escape y cierre al tocar el fondo del modal. |
@@ -88,6 +90,7 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | `#profile-admin-tab` | `cloud-sync.js` | Muestra la administración de perfiles únicamente a la cuenta principal. |
 | `#profile-save` | `cloud-sync.js` | Guarda nombre y foto de perfil en Neon Auth. |
 | `#admin-profiles` | `cloud-sync.js` | Muestra perfiles autorizados con nombre, correo, rol y foto; solo se carga para el administrador principal. |
+| `.admin-profile-reset` | `cloud-sync.js` | Envía al correo del administrador seleccionado un enlace individual para que cambie su propia contraseña. |
 | `.admin-profile-revoke` | `cloud-sync.js` | Revoca el acceso JBiker del perfil elegido; no elimina su cuenta Neon y requiere confirmación. |
 | `#admin-add` | `cloud-sync.js` | Autoriza una cuenta existente mediante la función de base de datos, solo si la sesión tiene rol principal. |
 | `#password-save` | `cloud-sync.js` | Verifica la contraseña actual y actualiza la nueva; cierra otras sesiones. |
@@ -103,7 +106,7 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 |---|---|---|
 | Acceso (`#auth-form`) | Correo, contraseña (mínimo 8). En modo solicitud, nombre. | Recuperación: correo válido; cambio desde enlace: token activo, contraseña nueva y confirmación (8–128 caracteres). La solicitud de cuenta no otorga acceso automáticamente. |
 | Perfil (`#profile-form`) | Nombre. | Foto de perfil; se reduce en el dispositivo antes de guardarse. |
-| Administración de perfiles (`#admin-form`) | Correo de cuenta Neon ya creada para autorizarla. | Solo la cuenta principal consulta la lista y puede revocar perfiles administradores. |
+| Administración de perfiles (`#admin-form`) | Correo de cuenta Neon ya creada para autorizarla. | Solo la cuenta principal consulta la lista, autoriza, envía enlaces de cambio de contraseña y revoca perfiles administradores. |
 | Cambio de contraseña (`#password-form`) | Contraseña actual, nueva y confirmación; mínimo 8 caracteres. | La confirmación debe coincidir. |
 | Moto (`openMotoForm`) | Propietario, teléfono, placa, marca, línea, año modelo. | Cilindraje, color, clase, servicio, combustible, capacidad, motor y VIN/chasis; OCR solo propone valores. |
 | Repuesto (`openForm`) | Nombre, referencia, aplicación y precio; al crear, existencias iniciales. | En edición no se modifica stock: usar ajuste para guardar movimiento. |
@@ -129,12 +132,12 @@ Las funciones privadas se nombran aquí para que sus referencias puedan buscarse
 | `moto-card.js` | `loadScript`, `openMotoForm`, `openAdditionalForm`, `normalizeText`, `extractSection`, `readVehicleCard`; auxiliares `loadImageCanvas`, `rotateCanvas`, `thresholdCanvas`, `cardStrip`, `firstWords`, `take`, `parseCardFields`, `readPdf417`, `setReadStatus` | Leer frente/reverso, normalizar OCR, llenar campos editables y gestionar datos de moto/adicionales. |
 | `workflow.js` | `nextNumber`, `compressPhoto`, `receiveForm`, `quoteFromOrder`, `addPartForm`, `diagnosisForm`, `deliveryForm`, `renderOrders`, `syncOrderQuotes`, `decorateQuotes`, `createOrderFromQuote`; auxiliares `findOrder`, `linkedQuote`, `total`, `paid`, `balance`, `bikeName`, `point` | Orquestar estados de orden, archivos de recepción, pagos e inventario consumido. |
 | `operations.js` | `showForm`, `dateAfter`, `appointmentForm`, `expenseForm`, `purchaseForm`, `backupForm`, `exportBackup`, `importBackup`, `renderAgenda`, `renderHistory`, `maintenanceForm`, `renderFinance`, `renderBoard`, `decorateQuoteActions`, `requestQuoteApproval`, `remindAppointment`, `remindMaintenance`, `openWhatsApp`, `exportCsv`, `renderOperations`, `receivePurchase`; auxiliares `$`, `$$`, `today`, `orderById`, `orderTotal` | Agenda, recordatorios prellenados de WhatsApp, mantenimiento, caja, compras, exportaciones y tablero. WhatsApp abre el borrador; el administrador confirma el envío. |
-| `cloud-sync.js` | `status`, `setCloudStatus`, `emptyData`, `normalizeData`, `setProfile`, `activateProfileTab`, `showApp`, `showGate`, `publishData`, `assertAdmin`, `upsertSnapshot`, `queueSnapshot`, `loadUserData`, `enterSession`, `setAuthMode`, `loadAdminProfiles`, `revokeAdminProfile` | Estado de sesión, acceso por rol, carga y persistencia Neon, pestañas del perfil y administración principal de perfiles autorizados. |
+| `cloud-sync.js` | `status`, `setCloudStatus`, `emptyData`, `normalizeData`, `setProfile`, `activateProfileTab`, `showApp`, `showGate`, `publishData`, `assertAdmin`, `upsertSnapshot`, `queueSnapshot`, `loadUserData`, `enterSession`, `setAuthMode`, `loadAdminProfiles`, `sendAdminPasswordReset`, `revokeAdminProfile` | Estado de sesión, acceso por rol, carga y persistencia Neon, pestañas del perfil, recuperación de contraseña y administración principal de perfiles autorizados. |
 | `pwa.js` | manejador de `beforeinstallprompt`, `appinstalled`, clic de `#install-app` | Instala la PWA o presenta pasos manuales; registra el service worker. |
 | `ui-controls.js` | manejadores de clic en fondo, Escape, `#menu-toggle`, `.nav` y `#home-logo` | Cierra ventanas y controla navegación móvil. |
 | `service-worker.js` | manejadores `install`, `activate`, `fetch` | Precachea la carcasa, elimina cachés anteriores y entrega archivos offline. |
 
-La gestión de perfiles necesita aplicar `neon/admin-management.sql` en Neon. Esta migración agrega la lista de perfiles y la revocación de acceso; solo el rol principal puede invocar esas funciones. La aplicación no ejecuta migraciones SQL desde el navegador.
+La gestión de perfiles necesita aplicar `neon/admin-management.sql` en Neon. Esta migración agrega la lista de perfiles y la revocación de acceso; solo el rol principal puede invocar esas funciones. La aplicación no ejecuta migraciones SQL desde el navegador. Para cambiar la contraseña de otra persona, la cuenta principal envía un enlace de recuperación al correo de ese perfil; la persona define su propia clave.
 
 ## Selectores CSS
 

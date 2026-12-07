@@ -2408,6 +2408,9 @@ input:focus,select:focus,textarea:focus {
 .admin-profile-card { border-color:#e6ece4; border-radius:14px; background:#fff; box-shadow:0 3px 12px rgba(22,39,29,.04); }
 .admin-profile-details { font-size:13px; }
 .admin-profile-role { font-size:11px; }
+.admin-profile-actions { display:flex; flex:1 1 100%; gap:8px; margin-left:54px; }
+.admin-profile-actions .btn { flex:1 1 0; min-height:40px; padding:8px 10px; font-size:11px; }
+.admin-profile-reset { border-color:#e1e9da; color:#425d1f; }
 .admin-profile-revoke { border-radius:10px; }
 
 @media(max-width:650px) {
@@ -2422,5 +2425,6 @@ input:focus,select:focus,textarea:focus {
   .profile-summary { min-height:82px; padding:10px 12px; }
   .profile-avatar,.profile-avatar-placeholder { flex-basis:58px; width:58px; height:58px; }
   .profile-section { min-height:160px; }
+  .admin-profile-actions { flex-direction:column; margin-left:0; }
+  .admin-profile-actions .btn { width:100%; }
 }
-

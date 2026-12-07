@@ -4,23 +4,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#151815">
+<meta name="theme-color" content="#15161a">
 <meta name="author" content="Jhon Zarate">
 <meta name="copyright" content="Copyright © 2026 Jhon Zarate">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="JBiker Central">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="icon" href="./icons/icon-192.png" type="image/png">
-<link rel="manifest" href="./manifest.webmanifest">
-<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" href="./icons/icon-192.png?v=1" type="image/png">
+<link rel="manifest" href="./manifest.webmanifest?v=1">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1">
 <title>JBiker Central | J Biker</title>
-<link rel="stylesheet" href="./styles.css?v=4">
+<link rel="stylesheet" href="./styles.css?v=5">
+<link rel="stylesheet" href="./jbiker-theme.css?v=2">
 </head>
 <body>
 <div class="auth-gate" id="auth-gate">
 <section class="auth-card" aria-labelledby="auth-title">
 <div class="auth-brand">
-<span class="mark">J</span>
+<img class="auth-brand-emblem" src="./icons/jbiker-emblem.png?v=1" alt="">
 <div>
 <b>JBiker Central</b>
 <small>Administración del taller</small>
@@ -62,7 +63,7 @@
 <div class="app" id="app-shell" hidden>
 <aside class="side">
 <div class="brand">
-<div class="mark">J</div>
+<img class="brand-emblem" src="./icons/jbiker-emblem.png?v=1" alt="">
 <div>JBiker Central<small>Administración del taller</small>
 </div>
 </div>
@@ -114,7 +115,7 @@
 <div class="top">
 <div class="top-left">
 <button type="button" class="top-brand" id="home-logo" aria-label="JBiker, volver al Resumen">
-<span class="mark">J</span>
+<img class="top-brand-emblem" src="./icons/jbiker-emblem.png?v=1" alt="">
 <b>JBiker</b>
 </button>
 <span class="top-crumb">J Biker / <b id="crumb">Resumen</b>
@@ -427,7 +428,7 @@
 </section>
 <section class="profile-section" id="admin-management" role="tabpanel" aria-labelledby="profile-admin-tab" data-profile-section="admins" hidden>
 <h3>Administrar perfiles</h3>
-<p class="profile-note">Administra quién puede ingresar a JBiker. Autoriza una cuenta existente o revoca su acceso.</p>
+<p class="profile-note">Autoriza cuentas existentes, envía el enlace para cambiar la contraseña o revoca el acceso. Cada persona define su propia contraseña desde su correo.</p>
 <div class="admin-profiles" id="admin-profiles" aria-live="polite">
 <p class="profile-note">Cargando perfiles…</p>
 </div>
@@ -466,9 +467,9 @@
 </div>
 <div class="toast" id="toast">
 </div>
-<script defer src="./app.js?v=2">
+<script defer src="./app.js?v=3">
 </script>
-<script defer src="./quotes.js?v=1">
+<script defer src="./quotes.js?v=2">
 </script>
 <script defer src="./moto-card.js?v=18">
 </script>
@@ -478,11 +479,11 @@
 </script>
 <script defer src="./neon-config.js?v=4">
 </script>
-<script type="module" src="./cloud-sync.js?v=7">
+<script type="module" src="./cloud-sync.js?v=8">
 </script>
 <script defer src="./pwa.js?v=1">
 </script>
-<script defer src="./ui-controls.js?v=3">
+<script defer src="./ui-controls.js?v=4">
 </script>
 </body>
 </html>

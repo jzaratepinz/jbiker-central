@@ -3,25 +3,28 @@
  * Desarrollador principal: Jhon Zarate.
  * Keeps the app shell available offline and refreshes it on each version bump.
  */
-const CACHE_NAME = "jbiker-central-shell-v30";
+const CACHE_NAME = "jbiker-central-shell-v32";
 const SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=4",
-  "./app.js?v=2",
-  "./quotes.js?v=1",
+  "./styles.css?v=5",
+  "./jbiker-theme.css?v=2",
+  "./app.js?v=3",
+  "./quotes.js?v=2",
   "./moto-card.js?v=18",
   "./workflow.js?v=8",
   "./operations.js?v=5",
   "./neon-config.js?v=4",
-  "./cloud-sync.js?v=7",
+  "./cloud-sync.js?v=8",
   "./pwa.js?v=1",
-  "./ui-controls.js?v=3",
-  "./manifest.webmanifest",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/icon-maskable-512.png",
-  "./icons/apple-touch-icon.png",
+  "./ui-controls.js?v=4",
+  "./manifest.webmanifest?v=1",
+  "./icons/icon-192.png?v=1",
+  "./icons/icon-512.png?v=1",
+  "./icons/icon-maskable-512.png?v=1",
+  "./icons/apple-touch-icon.png?v=1",
+  "./icons/jbiker-logo.png?v=1",
+  "./icons/jbiker-emblem.png?v=1",
 ];
 
 /** Preloads the complete shell before the new worker takes control. */
