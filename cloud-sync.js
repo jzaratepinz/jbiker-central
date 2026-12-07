@@ -88,6 +88,7 @@ function setProfile(user) {
   document.getElementById("profile-role").textContent = isPrincipalAdmin ? "Administrador principal" : "Administrador";
   document.getElementById("profile-name").value = user?.name || "";
   document.getElementById("profile-email").textContent = user?.email || "";
+  document.getElementById("profile-email-value").textContent = user?.email || "";
   profileImage = user?.image || "";
   const avatar = document.getElementById("profile-avatar");
   const fallback = document.getElementById("profile-avatar-fallback");
@@ -129,6 +130,7 @@ function activateProfileTab(tabName) {
   profileSections.forEach((section) => {
     section.hidden = section.dataset.profileSection !== selected;
   });
+  document.querySelector(".profile-card")?.scrollTo({ top: 0, behavior: "smooth" });
   if (selected === "admins") loadAdminProfiles();
 }
 
@@ -492,15 +494,31 @@ function normalizedAdminPermissions(value) {
   return { ...ALL_VIEW_PERMISSIONS, ...(source && typeof source === "object" ? source : {}), inicio: true };
 }
 
-/** Opens the selected administrator's permission editor. */
+/** Opens the selected profile editor, keeping email changes restricted to the signed-in account. */
 function openAdminEditor(profile) {
-  if (!isPrincipalAdmin || profile.role === "principal") return;
+  if (!isPrincipalAdmin) return;
   editingAdminProfile = profile;
-  document.getElementById("admin-editor-title").textContent = `Permisos de ${profile.display_name || "este administrador"}`;
-  document.getElementById("admin-editor-email").textContent = profile.email || "Correo no disponible";
+  const isPrincipal = profile.role === "principal";
+  const isSelf = isPrincipal || String(profile.user_id) === String(currentUser?.id);
+  const label = profile.display_name || profile.email || "este administrador";
+  document.getElementById("admin-editor-title").textContent = `Editar a ${label}`;
+  document.getElementById("admin-editor-note").textContent = isPrincipal
+    ? "Puedes actualizar el nombre o enviar el enlace para renovar tu contraseña."
+    : "Actualiza el nombre, los permisos de menú o envía un enlace para renovar la contraseña.";
+  document.getElementById("admin-profile-name").value = profile.display_name || "";
+  const emailField = document.getElementById("admin-profile-email");
+  emailField.value = profile.email || "";
+  emailField.readOnly = true;
+  document.getElementById("admin-email-help").textContent = "El correo de acceso no se modifica desde este panel; Neon requiere un flujo de verificación. La persona puede actualizar el nombre, recuperar su contraseña y, si es administradora secundaria, recibir permisos por sección.";
+  document.getElementById("admin-permissions-fieldset").hidden = isPrincipal;
+  document.getElementById("principal-access-note").hidden = !isPrincipal;
+  document.getElementById("admin-editor-revoke").hidden = isPrincipal;
+  document.getElementById("admin-password-reset").textContent = isSelf ? "Actualizar mi contraseña por correo" : "Enviar enlace para actualizar contraseña";
+  document.getElementById("admin-profile-name").setAttribute("autocomplete", isSelf ? "name" : "off");
+  emailField.setAttribute("autocomplete", "off");
   const permissions = normalizedAdminPermissions(profile.permissions);
   adminPermissionsGrid.replaceChildren();
-  PERMISSION_VIEWS.forEach(([key, label]) => {
+  if (!isPrincipal) PERMISSION_VIEWS.forEach(([key, label]) => {
     const item = document.createElement("label");
     item.className = "permission-item";
     const input = document.createElement("input");
@@ -578,19 +596,17 @@ async function loadAdminProfiles() {
     details.append(name, email, role, access);
     card.append(avatar, details);
 
-    if (profile.role !== "principal") {
-      const actions = document.createElement("div");
-      actions.className = "admin-profile-actions";
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.className = "btn light admin-profile-edit";
-      edit.textContent = "✎";
-      edit.title = "Editar permisos y acceso";
-      edit.setAttribute("aria-label", `Editar permisos de ${profile.display_name || profile.email || "este administrador"}`);
-      edit.addEventListener("click", () => openAdminEditor(profile));
-      actions.append(edit);
-      card.append(actions);
-    }
+    const actions = document.createElement("div");
+    actions.className = "admin-profile-actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "btn light admin-profile-edit";
+    edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>';
+    edit.title = "Editar nombre, correo propio, contraseña y permisos";
+    edit.setAttribute("aria-label", `Editar perfil de ${profile.display_name || profile.email || "este administrador"}`);
+    edit.addEventListener("click", () => openAdminEditor(profile));
+    actions.append(edit);
+    card.append(actions);
     adminProfiles.append(card);
   });
 }
@@ -648,6 +664,13 @@ adminPermissionsForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!isPrincipalAdmin || !editingAdminProfile) return;
   const button = document.getElementById("admin-permissions-save");
+  const displayName = document.getElementById("admin-profile-name").value.trim();
+  if (!displayName) {
+    document.getElementById("admin-profile-name").focus();
+    return;
+  }
+  const isSelf = String(editingAdminProfile.user_id) === String(currentUser?.id);
+  const isPrincipal = editingAdminProfile.role === "principal";
   const permissionMap = Object.fromEntries(PERMISSION_VIEWS.map(([key]) => [
     key,
     key === "inicio" || Boolean(adminPermissionsForm.querySelector(`[name="adminPermission"][value="${key}"]`)?.checked),
@@ -656,19 +679,30 @@ adminPermissionsForm.addEventListener("submit", async (event) => {
   profileMessage.textContent = "Guardando permisos…";
   profileMessage.dataset.error = "false";
   try {
-    const { data, error } = await client.rpc("jbiker_set_admin_permissions", {
-      admin_user_id: editingAdminProfile.user_id,
-      permission_map: permissionMap,
-    });
-    if (error) {
-      if (/jbiker_set_admin_permissions|schema cache|function.*does not exist/i.test(error.message || "")) {
-        throw new Error("Falta aplicar neon/admin-management.sql en Neon para guardar permisos por perfil.");
+    if (isSelf) {
+      const { data, error } = await client.auth.updateUser({ name: displayName });
+      if (error) throw error;
+      currentUser = data?.user || { ...currentUser, name: displayName };
+      setProfile(currentUser);
+      editingAdminProfile.display_name = displayName;
+      profileMessage.textContent = "Nombre del administrador principal actualizado.";
+    } else {
+      const { data, error } = await client.rpc("jbiker_update_admin_profile", {
+        admin_user_id: editingAdminProfile.user_id,
+        display_name: displayName,
+        permission_map: permissionMap,
+      });
+      if (error) {
+        if (/jbiker_update_admin_profile|schema cache|function.*does not exist/i.test(error.message || "")) {
+          throw new Error("Aplica neon/admin-management.sql en Neon para guardar los datos y permisos del perfil.");
+        }
+        throw error;
       }
-      throw error;
+      if (data !== true) throw new Error("No se pudo confirmar la actualización del perfil.");
+      editingAdminProfile.display_name = displayName;
+      editingAdminProfile.permissions = permissionMap;
+      profileMessage.textContent = "Cambios guardados. Los permisos se aplicarán cuando el administrador vuelva a ingresar.";
     }
-    if (data !== true) throw new Error("No se pudo confirmar la actualización de permisos.");
-    editingAdminProfile.permissions = permissionMap;
-    profileMessage.textContent = "Permisos guardados. Se aplicarán cuando el administrador vuelva a ingresar.";
     adminEditor.hidden = true;
     await loadAdminProfiles();
   } catch (error) {
@@ -687,7 +721,7 @@ adminPasswordReset.addEventListener("click", () => {
   if (editingAdminProfile) sendAdminPasswordReset(editingAdminProfile, adminPasswordReset);
 });
 document.getElementById("admin-editor-revoke").addEventListener("click", () => {
-  if (editingAdminProfile) revokeAdminProfile(editingAdminProfile);
+  if (editingAdminProfile && editingAdminProfile.role !== "principal") revokeAdminProfile(editingAdminProfile);
 });
 
 profileForm.addEventListener("submit", async (event) => {
