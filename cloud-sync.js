@@ -28,6 +28,9 @@ const profileMessage = document.getElementById("profile-message");
 const adminForm = document.getElementById("admin-form");
 const adminManagement = document.getElementById("admin-management");
 const adminProfiles = document.getElementById("admin-profiles");
+const profileAdminTab = document.getElementById("profile-admin-tab");
+const profileTabs = [...document.querySelectorAll("[data-profile-tab]")];
+const profileSections = [...document.querySelectorAll("[data-profile-section]")];
 
 let client = null;
 let currentUser = null;
@@ -69,22 +72,41 @@ function setProfile(user) {
   const name = user?.name || user?.email || "Administrador";
   accountLabel.textContent = user?.email || "";
   document.getElementById("profile-name-short").textContent = name;
+  document.getElementById("profile-summary-name").textContent = name;
+  document.getElementById("profile-role").textContent = isPrincipalAdmin ? "Administrador principal" : "Administrador";
   document.getElementById("profile-name").value = user?.name || "";
   document.getElementById("profile-email").textContent = user?.email || "";
   profileImage = user?.image || "";
   const avatar = document.getElementById("profile-avatar");
   const fallback = document.getElementById("profile-avatar-fallback");
   const preview = document.getElementById("profile-preview");
+  const previewFallback = document.getElementById("profile-preview-fallback");
   for (const image of [avatar, preview]) {
     if (profileImage) {
       image.src = profileImage;
       image.hidden = false;
     } else {
       image.removeAttribute("src");
-      image.hidden = image === avatar;
+      image.hidden = true;
     }
   }
   fallback.hidden = Boolean(profileImage);
+  previewFallback.hidden = Boolean(profileImage);
+}
+
+/** Selects a profile panel tab and loads its restricted admin list on demand. */
+function activateProfileTab(tabName) {
+  const selected = tabName === "admins" && !isPrincipalAdmin ? "account" : tabName;
+  profileTabs.forEach((tab) => {
+    const isSelected = tab.dataset.profileTab === selected;
+    tab.classList.toggle("active", isSelected);
+    tab.setAttribute("aria-selected", String(isSelected));
+    tab.tabIndex = isSelected ? 0 : -1;
+  });
+  profileSections.forEach((section) => {
+    section.hidden = section.dataset.profileSection !== selected;
+  });
+  if (selected === "admins") loadAdminProfiles();
 }
 
 function showApp(user) {
@@ -99,10 +121,13 @@ function showApp(user) {
 
 function showGate() {
   currentUser = null;
+  isPrincipalAdmin = false;
   cloudReady = false;
   shell.hidden = true;
   gate.hidden = false;
   profilePanel.hidden = true;
+  profileAdminTab.hidden = true;
+  activateProfileTab("account");
   profileOpen.hidden = true;
   signoutButton.hidden = true;
   accountLabel.textContent = "";
@@ -189,7 +214,8 @@ async function enterSession(user) {
   const { data: isPrincipal, error: principalError } = await client.rpc("is_jbiker_principal");
   if (principalError) throw principalError;
   isPrincipalAdmin = isPrincipal === true;
-  adminManagement.hidden = isPrincipal !== true;
+  profileAdminTab.hidden = !isPrincipalAdmin;
+  activateProfileTab("account");
   const { data: ownerId, error: ownerError } = await client.rpc("jbiker_principal_id");
   if (ownerError) throw ownerError;
   if (typeof ownerId !== "string" || !ownerId) throw new Error("No se encontró el administrador principal del taller.");
@@ -361,8 +387,23 @@ if (passwordResetToken) {
 
 profileOpen.addEventListener("click", () => {
   profilePanel.hidden = false;
-  if (isPrincipalAdmin) loadAdminProfiles();
+  activateProfileTab("account");
 });
+
+profileTabs.forEach((tab) => {
+  tab.addEventListener("click", () => activateProfileTab(tab.dataset.profileTab));
+  tab.addEventListener("keydown", (event) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const available = profileTabs.filter((item) => !item.hidden);
+    const position = available.indexOf(tab);
+    const offset = event.key === "ArrowRight" ? 1 : -1;
+    const next = available[(position + offset + available.length) % available.length];
+    next.focus();
+    activateProfileTab(next.dataset.profileTab);
+  });
+});
+
 document.getElementById("profile-close").addEventListener("click", () => { profilePanel.hidden = true; });
 profilePanel.addEventListener("click", (event) => {
   if (event.target === profilePanel) profilePanel.hidden = true;
@@ -386,6 +427,8 @@ document.getElementById("profile-photo").addEventListener("change", async (event
     bitmap.close();
     profileImage = canvas.toDataURL("image/jpeg", 0.78);
     document.getElementById("profile-preview").src = profileImage;
+    document.getElementById("profile-preview").hidden = false;
+    document.getElementById("profile-preview-fallback").hidden = true;
     profileMessage.textContent = "Foto lista. Guarda el perfil para sincronizarla.";
     profileMessage.dataset.error = "false";
   } catch {
@@ -592,4 +635,3 @@ if (!createClient) {
     if (data?.user) return enterSession(data.user);
   }).catch((error) => status(error.message || "No se pudo recuperar la sesión.", true));
 }
-

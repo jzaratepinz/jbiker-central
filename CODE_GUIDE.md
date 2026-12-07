@@ -84,6 +84,8 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | `#auth-back-to-signin` | `cloud-sync.js` | Vuelve al formulario de inicio sin solicitar un enlace. |
 | `#reset-password-form` | `cloud-sync.js` | Recibe el token del enlace, valida y guarda la nueva contraseña en Neon Auth. |
 | `#profile-open`, `#profile-close` | `cloud-sync.js` | Abre/cierra el panel de perfil. |
+| `[data-profile-tab]`, `[data-profile-section]` | `cloud-sync.js` | Cambia entre Mi perfil, Administrar perfiles (solo administrador principal) y Seguridad. |
+| `#profile-admin-tab` | `cloud-sync.js` | Muestra la administración de perfiles únicamente a la cuenta principal. |
 | `#profile-save` | `cloud-sync.js` | Guarda nombre y foto de perfil en Neon Auth. |
 | `#admin-profiles` | `cloud-sync.js` | Muestra perfiles autorizados con nombre, correo, rol y foto; solo se carga para el administrador principal. |
 | `.admin-profile-revoke` | `cloud-sync.js` | Revoca el acceso JBiker del perfil elegido; no elimina su cuenta Neon y requiere confirmación. |
@@ -127,7 +129,7 @@ Las funciones privadas se nombran aquí para que sus referencias puedan buscarse
 | `moto-card.js` | `loadScript`, `openMotoForm`, `openAdditionalForm`, `normalizeText`, `extractSection`, `readVehicleCard`; auxiliares `loadImageCanvas`, `rotateCanvas`, `thresholdCanvas`, `cardStrip`, `firstWords`, `take`, `parseCardFields`, `readPdf417`, `setReadStatus` | Leer frente/reverso, normalizar OCR, llenar campos editables y gestionar datos de moto/adicionales. |
 | `workflow.js` | `nextNumber`, `compressPhoto`, `receiveForm`, `quoteFromOrder`, `addPartForm`, `diagnosisForm`, `deliveryForm`, `renderOrders`, `syncOrderQuotes`, `decorateQuotes`, `createOrderFromQuote`; auxiliares `findOrder`, `linkedQuote`, `total`, `paid`, `balance`, `bikeName`, `point` | Orquestar estados de orden, archivos de recepción, pagos e inventario consumido. |
 | `operations.js` | `showForm`, `dateAfter`, `appointmentForm`, `expenseForm`, `purchaseForm`, `backupForm`, `exportBackup`, `importBackup`, `renderAgenda`, `renderHistory`, `maintenanceForm`, `renderFinance`, `renderBoard`, `decorateQuoteActions`, `requestQuoteApproval`, `remindAppointment`, `remindMaintenance`, `openWhatsApp`, `exportCsv`, `renderOperations`, `receivePurchase`; auxiliares `$`, `$$`, `today`, `orderById`, `orderTotal` | Agenda, recordatorios prellenados de WhatsApp, mantenimiento, caja, compras, exportaciones y tablero. WhatsApp abre el borrador; el administrador confirma el envío. |
-| `cloud-sync.js` | `status`, `setCloudStatus`, `emptyData`, `normalizeData`, `setProfile`, `showApp`, `showGate`, `publishData`, `assertAdmin`, `upsertSnapshot`, `queueSnapshot`, `loadUserData`, `enterSession`, `setAuthMode`, `loadAdminProfiles`, `revokeAdminProfile` | Estado de sesión, acceso por rol, carga y persistencia Neon, perfil y administración principal de perfiles autorizados. |
+| `cloud-sync.js` | `status`, `setCloudStatus`, `emptyData`, `normalizeData`, `setProfile`, `activateProfileTab`, `showApp`, `showGate`, `publishData`, `assertAdmin`, `upsertSnapshot`, `queueSnapshot`, `loadUserData`, `enterSession`, `setAuthMode`, `loadAdminProfiles`, `revokeAdminProfile` | Estado de sesión, acceso por rol, carga y persistencia Neon, pestañas del perfil y administración principal de perfiles autorizados. |
 | `pwa.js` | manejador de `beforeinstallprompt`, `appinstalled`, clic de `#install-app` | Instala la PWA o presenta pasos manuales; registra el service worker. |
 | `ui-controls.js` | manejadores de clic en fondo, Escape, `#menu-toggle`, `.nav` y `#home-logo` | Cierra ventanas y controla navegación móvil. |
 | `service-worker.js` | manejadores `install`, `activate`, `fetch` | Precachea la carcasa, elimina cachés anteriores y entrega archivos offline. |
@@ -311,6 +313,7 @@ Cada fila de la referencia generada al final incluye el selector exacto y las pr
 | `.profile-avatar-fallback` | Perfil, contraseña, rol principal o estado de sincronización. Propiedades: `background, border-radius, color, display, font-weight, height, object-fit, place-items, width`. |
 | `.profile-card` | Perfil, contraseña, rol principal o estado de sincronización. Propiedades: `background, border-radius, box-shadow, max-height, overflow, padding, width`. |
 | `.profile-card h2` | Perfil, contraseña, rol principal o estado de sincronización. Propiedades: `margin`. |
+| `.profile-kicker` | Encabezado pequeño que identifica el panel de cuenta JBiker. Propiedades: `color, font-size, font-weight, letter-spacing`. |
 | `.profile-close` | Perfil, contraseña, rol principal o estado de sincronización. Propiedades: `border, border-radius, cursor, font-size, height, width`. |
 | `.profile-form` | Perfil, contraseña, rol principal o estado de sincronización. Propiedades: `display, gap, margin-top`. |
 | `.profile-form input` | Perfil, contraseña, rol principal o estado de sincronización. Propiedades: `border, border-radius, font, padding, width`. |
@@ -325,6 +328,15 @@ Cada fila de la referencia generada al final incluye el selector exacto y las pr
 | `.profile-panel` | Perfil, contraseña, rol principal o estado de sincronización. Propiedades: `background, display, inset, padding, place-items, position, z-index`. |
 | `.profile-panel[hidden]` | Perfil, contraseña, rol principal o estado de sincronización. Propiedades: `display`. |
 | `.profile-row` | Perfil, contraseña, rol principal o estado de sincronización. Propiedades: `align-items, display, gap`. |
+| `.profile-summary` | Resume el nombre, foto y rol de la cuenta activa. Propiedades: `align-items, background, border, border-radius, display, gap, min-height, padding`. |
+| `.profile-summary-copy` | Agrupa nombre y rol junto a la foto en el encabezado del perfil. Propiedades: `display, gap, min-width`. |
+| `.profile-avatar-placeholder` | Inicial visible cuando el administrador aún no ha cargado una foto. Propiedades: `background, border, border-radius, color, display, flex, font-size, font-weight, height, object-fit, place-items, width`. |
+| `.profile-role` | Identifica si la cuenta es administrador principal o administrador. Propiedades: `background, border-radius, color, font-size, font-weight, max-width, padding, width`. |
+| `.profile-tabs` | Barra de pestañas del perfil y su desplazamiento horizontal en pantallas estrechas. Propiedades: `background, border, border-radius, display, gap, overflow-x, padding, scrollbar-width`. |
+| `.profile-tab` | Pestaña para cambiar entre los paneles de perfil, administración y seguridad. Propiedades: `background, border, border-radius, color, cursor, flex, font, font-size, font-weight, min-height, padding, white-space`. |
+| `.profile-tab.active` | Resalta el panel de perfil seleccionado. Propiedades: `background, border-color, box-shadow, color`. |
+| `.profile-section` | Contenido de cada pestaña del perfil. Propiedades: `min-height`. |
+| `.profile-section[hidden]` | Oculta los paneles de perfil que no están seleccionados. Propiedades: `display`. |
 | `.quote` | Cotización, edición de conceptos y salida PDF. Propiedades: `min-width, overflow-wrap, padding`. |
 | `.quote .text-button` | Cotización, edición de conceptos y salida PDF. Propiedades: `background, border, font-size, margin, min-height, padding`. |
 | `.quote h3` | Cotización, edición de conceptos y salida PDF. Propiedades: `font-size, margin`. |
@@ -414,4 +426,3 @@ Cada fila de la referencia generada al final incluye el selector exacto y las pr
 ## Copyright en la interfaz
 
 La pantalla de acceso, pie principal, pie del panel lateral, vista de impresión, cada página del PDF y los metadatos de instalación muestran **© 2026 Jhon Zarate · Desarrollador principal**. Los archivos de código, SQL y documentación llevan el mismo crédito en su encabezado o pie.
-
