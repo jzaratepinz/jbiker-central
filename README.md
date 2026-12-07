@@ -14,7 +14,7 @@ Aplicación web progresiva (PWA) para administrar motos, clientes, cotizaciones 
 - Órdenes de trabajo con diagnóstico, reparación, estados, repuestos usados, entrega y pagos.
 - Agenda de citas con estado, asignación y acceso a recepción de la moto.
 - Recordatorios de citas y mantenimientos próximos por WhatsApp; el administrador revisa y envía cada mensaje.
-- Historial por moto y seguimiento post-entrega por WhatsApp.
+- Historial por moto y seguimiento post-entrega por WhatsApp. Desde **Motos → Ver historial** se abre la ficha de visitas de esa moto, con las órdenes más recientes primero. Cada nueva recepción conserva su orden independiente; consulta el historial sin cambiar el filtro de Motos.
 - Resumen con órdenes activas y citas pendientes del día.
 - Tablero de trabajo por etapa y filtro de órdenes.
 - Caja con pagos, gastos, compras, movimientos de inventario y exportación CSV.

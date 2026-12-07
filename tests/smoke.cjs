@@ -174,6 +174,60 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
    await receiving.close();
    console.log("Inspección sin cruces, 7 controles y guardado",width,"OK");
   }
+  for (const width of [320,390,1330]) {
+   reset();
+   const bikes=store.payload.motos;
+   bikes.push({...bikes[0],id:"m2",placa:"XYZ-34E"},{...bikes[0],id:"m3",placa:"QRS-01F"});
+   store.payload.ordenes.push(
+     {id:"h2",num:"OT-020",motoId:"m1",estado:"Recibida",recibido:"2026-12-07T02:00:00Z",kilometraje:18450,motivo:"Revisión de frenos"},
+     {id:"h3",num:"OT-012",motoId:"m1",estado:"Entregada",recibido:"2026-11-05T14:00:00Z",kilometraje:16800,diagnostico:"Cambio de aceite"},
+     {id:"h4",num:"OT-021",motoId:"m2",estado:"Recibida",recibido:"2026-12-07T04:00:00Z",motivo:"Otra moto"}
+   );
+   const motos=await pageFor(width,width===320?568:850);
+   if (width<=700) await motos.locator("#menu-toggle").click();
+   await motos.locator('.nav [data-view=motos]').click();
+   const search=motos.locator("#find-bike"), panel=motos.locator("#bike-history-dialog");
+   await search.fill("ABC-12D");
+   const trigger=motos.getByRole("button",{name:"Ver historial de ABC-12D"});
+   assert.equal(await motos.locator("#bikes .bike-row").count(),1);
+   const buttonRect=await trigger.boundingBox();
+   assert(buttonRect.x>=0&&buttonRect.x+buttonRect.width<=width&&buttonRect.height>=44);
+   await trigger.click();
+   await panel.waitFor({state:"visible"});
+   const bounds=await panel.boundingBox();
+   if(width<=700) {
+     assert.equal(bounds.width,width);
+     assert.equal(bounds.x,0);
+     assert.equal(bounds.y,0);
+     assert(await panel.getByText("Volver a Motos").isVisible());
+   } else {
+     assert(bounds.width<=440 && bounds.x>width/2);
+     assert(await motos.locator("#v-motos").evaluate(el=>el.classList.contains("active")));
+   }
+   assert.match(await panel.innerText(),/3 ingresos/);
+   const rows=panel.locator(".bike-visit-meta");
+   assert.equal(await rows.count(),3);
+   assert.deepEqual((await rows.allTextContents()).map(t=>t.split(" · ")[0]),["OT-020","OT-001","OT-012"]);
+   assert.match(await rows.first().textContent(),/6.*dic.*2026/i);
+   assert.equal(await panel.getByText("Otra moto").count(),0);
+   assert.match(await panel.innerText(),/Revisión de frenos/);
+   assert(await panel.locator(".bike-visit-bottom").first().getByText(/18[., ]450 km/).isVisible());
+   if(width<=700) await panel.getByRole("button",{name:"Cerrar historial"}).click();
+   else await motos.keyboard.press("Escape");
+   await panel.waitFor({state:"hidden"});
+   await motos.waitForFunction(()=>document.activeElement?.dataset.bikeHistory==="m1");
+   assert.equal(await search.inputValue(),"ABC-12D");
+   await search.fill("QRS-01F");
+   await motos.getByRole("button",{name:"Ver historial de QRS-01F"}).click();
+   assert.match(await panel.innerText(),/0 ingresos.*Aún no hay ingresos/s);
+   await panel.getByRole("button",{name:"Cerrar historial"}).click();
+   await panel.waitFor({state:"hidden"});
+   await motos.evaluate(()=>{window.JBIKER_PERMISSIONS.historial=false;window.render();});
+   assert.equal(await motos.locator("[data-bike-history]").count(),0);
+   assert.deepEqual(motos.errors,[]);
+   await motos.close();
+   console.log("Historial por moto, diseño, permisos y regreso",useWebkit?"WebKit":"Chromium",width,"OK");
+  }
   for (const width of [390,1330]){
    reset();const motos=await pageFor(width);
    if(width<700)await motos.locator("#menu-toggle").click();

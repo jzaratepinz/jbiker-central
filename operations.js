@@ -313,6 +313,69 @@
       : '<div class="card ops-empty">No hay citas. Usa “Agendar cita” para organizar el ingreso de una moto.</div>';
   }
 
+  // Each visit belongs to a stable motorcycle ID, including after a plate edit.
+  const receivedTime = order => Date.parse(order.recibido) || 0;
+  const bikeOrders = bikeId => (data.ordenes || [])
+    .filter(order => order.motoId === bikeId)
+    .sort((a, b) => receivedTime(b) - receivedTime(a));
+  const visitDate = new Intl.DateTimeFormat("es-CO", {
+    timeZone: "America/Bogota", day: "numeric", month: "short", year: "numeric",
+  });
+  const historyDialog = $("#bike-history-dialog");
+  const historyBody = $("#bike-history-body");
+  let historyBikeId = null;
+
+  /** Presents a single bike's visits without changing the list or its search filter. */
+  function renderBikeHistory() {
+    const bike = getMoto(historyBikeId);
+    if (!bike || !canUseView("motos") || !canUseView("historial")) {
+      if (historyDialog.open) historyDialog.close();
+      return false;
+    }
+    const orders = bikeOrders(bike.id);
+    const rows = orders.map(order => {
+      const timestamp = receivedTime(order);
+      const km = order.kilometraje;
+      const mileage = km !== "" && km != null && Number.isFinite(Number(km))
+        ? `${Number(km).toLocaleString("es-CO")} km` : "Kilometraje no registrado";
+      return `<li class="bike-visit">
+        <p class="bike-visit-meta">${esc(order.num || "Orden")} · ${timestamp ? esc(visitDate.format(timestamp)) : "Fecha no registrada"}</p>
+        <h4>${esc(order.diagnostico || order.motivo || order.trabajo || "Sin detalle registrado")}</h4>
+        <div class="bike-visit-bottom"><span>${esc(mileage)}</span><span class="bike-visit-status ${order.estado === "Entregada" ? "delivered" : ""}">${esc(order.estado || "Sin estado")}</span></div>
+      </li>`;
+    }).join("");
+    historyBody.innerHTML = `<div class="bike-history-summary">
+      <h3>${esc(bike.placa)}</h3><span class="bike-visit-status">${orders.length} ${orders.length === 1 ? "ingreso" : "ingresos"}</span>
+      <p>${esc([bike.marca, bike.linea || bike.modelo].filter(Boolean).join(" "))}${bike.cliente ? `<br>${esc(bike.cliente)}` : ""}</p>
+    </div>
+    <div class="bike-history-list-head"><h3>Visitas al taller</h3>${orders.length > 1 ? "<small>Más reciente primero</small>" : ""}</div>
+    ${rows ? `<ol class="bike-visit-list">${rows}</ol>` : '<p class="bike-visit">Aún no hay ingresos para esta moto.</p>'}`;
+    return true;
+  }
+
+  function openBikeHistory(id, trigger) {
+    if (historyDialog.open || !$("#v-motos").classList.contains("active")) return;
+    historyBikeId = id;
+    if (!renderBikeHistory()) { historyBikeId = null; return; }
+    trigger.closest(".bike-row")?.classList.add("bike-history-selected");
+    historyDialog.showModal();
+    historyDialog.scrollTop = 0;
+  }
+
+  $(".bike-history-close", historyDialog).addEventListener("click", () => historyDialog.close());
+  historyDialog.addEventListener("close", () => {
+    const id = historyBikeId;
+    historyBikeId = null;
+    historyBody.replaceChildren();
+    $(".bike-history-selected")?.classList.remove("bike-history-selected");
+    if ($("#v-motos").classList.contains("active") && !$("#app-shell").hidden) {
+      ($$("[data-bike-history]").find(button => button.dataset.bikeHistory === id) || $("#find-bike")).focus({ preventScroll: true });
+    }
+  });
+  new MutationObserver(() => {
+    if ($("#app-shell").hidden && historyDialog.open) historyDialog.close();
+  }).observe($("#app-shell"), { attributes: true, attributeFilter: ["hidden"] });
+
   /** Shows service history by motorcycle and highlights due maintenance reminders. */
   function renderHistory() {
     const host = $("#history-list");
@@ -323,9 +386,7 @@
     );
     host.innerHTML = bikes.length
       ? bikes.map((bike) => {
-          const orders = (data.ordenes || [])
-            .filter((order) => order.motoId === bike.id)
-            .sort((a, b) => (b.recibido || "").localeCompare(a.recibido || ""));
+          const orders = bikeOrders(bike.id);
           const dueKm = Number(bike.proximoMantenimientoKm) || 0;
           const currentKm = Number(bike.kilometrajeActual) || 0;
           const dueDate = bike.proximoMantenimientoFecha || "";
@@ -422,6 +483,7 @@
   function renderOperations() {
     renderAgenda();
     renderHistory();
+    if (historyDialog.open) renderBikeHistory();
     renderFinance();
     renderBoard();
     decorateQuoteActions();
@@ -499,6 +561,7 @@
   const baseGo = window.go;
   window.go = function (view) {
     baseGo(view);
+    if (historyDialog.open && !$("#v-motos").classList.contains("active")) historyDialog.close();
     if (["agenda", "historial", "finanzas", "tablero"].includes(view)) renderOperations();
   };
   const baseRenderTables = window.renderTables;
@@ -509,6 +572,8 @@
 
   document.addEventListener("click", (event) => {
     const target = event.target;
+    const history = target.closest("[data-bike-history]");
+    if (history) return openBikeHistory(history.dataset.bikeHistory, history);
     const appointmentReminder = target.closest("[data-remind-appointment]");
     if (appointmentReminder) return remindAppointment(appointmentReminder.dataset.remindAppointment);
     const maintenanceReminder = target.closest("[data-maintenance-whatsapp]");

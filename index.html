@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1">
 <title>JBiker Central | J Biker</title>
 <link rel="stylesheet" href="./styles.css?v=5">
-<link rel="stylesheet" href="./jbiker-theme.css?v=13">
+<link rel="stylesheet" href="./jbiker-theme.css?v=14">
 </head>
 <body>
 <div class="auth-gate" id="auth-gate">
@@ -241,24 +241,30 @@
 <div class="toolbar">
 <input id="find-bike" placeholder="Buscar placa, modelo o propietario">
 </div>
-<article class="card table">
-<table>
-<thead>
-<tr>
+<article class="card table bikes-table">
+<table role="table">
+<thead role="rowgroup">
+<tr role="row">
 <th>Moto</th>
 <th>Placa</th>
 <th>Propietario</th>
 <th>Teléfono</th>
 <th>Año</th>
 <th>Estado</th>
-<th>
-</th>
+<th>Acciones</th>
 </tr>
 </thead>
-<tbody id="bikes">
+<tbody id="bikes" role="rowgroup">
 </tbody>
 </table>
 </article>
+<dialog id="bike-history-dialog" class="bike-history-dialog" aria-labelledby="bike-history-title">
+<header class="bike-history-top">
+<h2 id="bike-history-title">Historial de la moto</h2>
+<button class="text-button bike-history-close" type="button" aria-label="Cerrar historial" autofocus><span class="bike-history-back" aria-hidden="true">‹ Volver a Motos</span><span class="bike-history-x" aria-hidden="true">×</span></button>
+</header>
+<div id="bike-history-body" class="bike-history-body"></div>
+</dialog>
 </section>
 <section class="view" id="v-ordenes">
 <div class="title">
@@ -471,7 +477,7 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite">
 </div>
-<script defer src="./app.js?v=5">
+<script defer src="./app.js?v=6">
 </script>
 <script defer src="./quotes.js?v=3">
 </script>
@@ -479,7 +485,7 @@
 </script>
 <script defer src="./workflow.js?v=11">
 </script>
-<script defer src="./operations.js?v=6">
+<script defer src="./operations.js?v=7">
 </script>
 <script defer src="./neon-config.js?v=4">
 </script>

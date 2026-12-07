@@ -112,7 +112,23 @@ function renderWorkshopToday(today) {
 /** Renders motorcycles, parts, and quote cards using the current search and filter values. */
 function renderTables() {
   const bikeSearch = (document.getElementById("find-bike")?.value || "").toLowerCase();
-  document.getElementById("bikes").innerHTML = data.motos.filter((moto) => [moto.marca, moto.modelo, moto.placa, moto.cliente].join(" ").toLowerCase().includes(bikeSearch)).map((moto) => `<tr><td><b>${escapeHtml(moto.marca)} ${escapeHtml(moto.modelo)}</b><div><button class="text-button" data-edit-moto="${escapeHtml(moto.id)}">Editar</button></div></td><td><b>${escapeHtml(moto.placa)}</b></td><td>${escapeHtml(moto.cliente)}</td><td>${escapeHtml(moto.telefono)}</td><td>${escapeHtml(moto.anio)}</td><td>${escapeHtml(moto.estado)}</td><td><button class="text-button" data-del="motos" data-id="${escapeHtml(moto.id)}">Eliminar</button></td></tr>`).join("") || '<tr><td colspan="7">No hay coincidencias.</td></tr>';
+  const showBikeHistory = canUseView("motos") && canUseView("historial");
+  document.getElementById("bikes").innerHTML = data.motos.filter((moto) => [moto.marca, moto.modelo, moto.placa, moto.cliente].join(" ").toLowerCase().includes(bikeSearch)).map((moto) => {
+    const id = escapeHtml(moto.id), plate = escapeHtml(moto.placa);
+    return `<tr class="bike-row" role="row">
+      <td class="bike-name" role="cell"><b>${escapeHtml(moto.marca)} ${escapeHtml(moto.linea || moto.modelo)}</b></td>
+      <td class="bike-plate" role="cell"><b>${plate}</b></td>
+      <td class="bike-owner" role="cell">${escapeHtml(moto.cliente)}</td>
+      <td class="bike-phone" role="cell" data-label="Tel.:">${escapeHtml(moto.telefono)}</td>
+      <td class="bike-year" role="cell" data-label="Año:">${escapeHtml(moto.anio)}</td>
+      <td class="bike-status" role="cell">${escapeHtml(moto.estado)}</td>
+      <td class="bike-controls" role="cell"><div class="bike-row-actions">
+        <button class="text-button" type="button" data-edit-moto="${id}">Editar</button>
+        ${showBikeHistory ? `<button class="text-button bike-history-trigger" type="button" data-bike-history="${id}" aria-haspopup="dialog" aria-label="Ver historial de ${plate}">Ver historial</button>` : ""}
+        <button class="text-button" type="button" data-del="motos" data-id="${id}">Eliminar</button>
+      </div></td>
+    </tr>`;
+  }).join("") || '<tr class="bike-empty"><td colspan="7">No hay coincidencias.</td></tr>';
 
   const partSearch = (document.getElementById("find-part")?.value || "").toLowerCase();
   const partFilter = document.getElementById("filter-stock")?.value || "all";
