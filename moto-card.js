@@ -25,12 +25,23 @@
     });
     return scriptLoads[id];
   }
+  const uppercaseMotoFields = ["placa", "marca", "linea"];
+  const uppercaseMotoValue = (field, value) => uppercaseMotoFields.includes(field) ? String(value ?? "").toUpperCase() : value;
+  function formatMotoInput(input) {
+    const before = input.value, upper = uppercaseMotoValue(input.name, before);
+    if (before === upper) return;
+    const start = input.selectionStart, end = input.selectionEnd, direction = input.selectionDirection;
+    input.value = upper;
+    if (start !== null && end !== null) {
+      input.setSelectionRange(before.slice(0, start).toUpperCase().length, before.slice(0, end).toUpperCase().length, direction || "none");
+    }
+  }
   const cardFields=[
     ["cliente","Propietario","text","Nombre que aparece en la tarjeta",true],
     ["telefono","Teléfono del propietario (obligatorio)","tel","Se ingresa manualmente",true],
     ["placa","Placa","text","Placa del vehículo",true],
     ["marca","Marca","text","Marca",true],
-    ["linea","Línea","text","Línea o referencia",true],
+    ["linea","Línea / modelo","text","Línea o referencia",true],
     ["anio","Año (MODELO)","number","2023",true],
     ["cilindraje","Cilindraje (CC)","number","150",false],
     ["color","Color","text","Color",false],
@@ -46,14 +57,20 @@
     const existing=motoId?data.motos.find(m=>m.id===motoId):null;
     const bg=document.getElementById("bg"),form=document.getElementById("form"),title=document.getElementById("modal-title");
     title.textContent=existing?"Editar moto":"Registrar moto";form.className="form";
-    const fields=cardFields.map(([name,label,type,placeholder,required])=>'<div class="field"><label for="moto-'+name+'">'+label+(required?' <b class="required-mark">*</b>':'')+'</label><input id="moto-'+name+'" name="'+name+'" type="'+type+'" placeholder="'+escapeHtml(placeholder)+'" '+(required?'required aria-required="true" ':'')+(type==="number"?'min="0" step="1" ':'')+'></div>').join("");
+    const fields=cardFields.map(([name,label,type,placeholder,required])=>'<div class="field"><label for="moto-'+name+'">'+label+(required?' <b class="required-mark">*</b>':'')+'</label><input id="moto-'+name+'" name="'+name+'" type="'+type+'" placeholder="'+escapeHtml(placeholder)+'" '+(required?'required aria-required="true" ':'')+(type==="number"?'min="0" step="1" ':'')+(uppercaseMotoFields.includes(name)?'autocapitalize="characters" autocorrect="off" spellcheck="false" ':'')+'></div>').join("");
     form.innerHTML='<section class="card-reader wide" aria-labelledby="card-reader-title"><div><h3 id="card-reader-title">Leer tarjeta de propiedad</h3><p>Adjunta el frente para reconocer los datos de la moto. El reverso es opcional y permite leer el código PDF417.</p></div><div class="card-reader-files"><label class="card-file"><span>Frente de la tarjeta</span><input id="card-front-file" type="file" accept="image/*" capture="environment"></label><label class="card-file"><span>Reverso de la tarjeta (opcional)</span><input id="card-back-file" type="file" accept="image/*" capture="environment"></label></div><div class="reader-controls"><button class="btn light" id="read-card" type="button">Leer tarjeta</button><span id="card-read-status" role="status" aria-live="polite">La foto se procesa en este dispositivo. La primera lectura requiere internet para cargar el lector en español.</span></div><small class="reader-privacy">No se guarda la foto, la huella ni el número de identificación. Solo se guardan los campos de la moto al tocar Guardar.</small></section>'+fields+'<div class="field"><label for="moto-estado">Estado</label><select id="moto-estado" name="estado" required><option>Registrada</option><option>En taller</option></select></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar moto</button></div>';
-    if(existing){for(const [key,value] of Object.entries({cliente:existing.cliente,telefono:existing.telefono,placa:existing.placa,marca:existing.marca,linea:existing.linea||existing.modelo,anio:existing.anio||(typeof existing.modelo==="number"?existing.modelo:""),cilindraje:existing.cilindraje||"",color:existing.color||"",clase:existing.clase||"",servicio:existing.servicio||"",combustible:existing.combustible||"",capacidad:existing.capacidad||"",motor:existing.motor||"",chasis:existing.chasis||"",estado:existing.estado||"Registrada"})){if(form.elements.namedItem(key))form.elements.namedItem(key).value=value}}
+    if(existing){for(const [key,value] of Object.entries({cliente:existing.cliente,telefono:existing.telefono,placa:existing.placa,marca:existing.marca,linea:existing.linea||existing.modelo,anio:existing.anio||(typeof existing.modelo==="number"?existing.modelo:""),cilindraje:existing.cilindraje||"",color:existing.color||"",clase:existing.clase||"",servicio:existing.servicio||"",combustible:existing.combustible||"",capacidad:existing.capacidad||"",motor:existing.motor||"",chasis:existing.chasis||"",estado:existing.estado||"Registrada"})){if(form.elements.namedItem(key))form.elements.namedItem(key).value=uppercaseMotoValue(key,value ?? "")}}
+    for (const name of uppercaseMotoFields) {
+      const input = form.elements.namedItem(name);
+      input.addEventListener("input", event => { if (!event.isComposing) formatMotoInput(input); });
+      input.addEventListener("compositionend", () => formatMotoInput(input));
+    }
     bg.classList.add("open");
     document.getElementById("cancel").onclick=closeModal;
     document.getElementById("read-card").onclick=()=>readVehicleCard(form);
     form.onsubmit=e=>{
        e.preventDefault();const d=Object.fromEntries(new FormData(form).entries());
+       for (const name of uppercaseMotoFields) d[name] = uppercaseMotoValue(name,d[name]);
        const plate=String(d.placa||"").replace(/[^a-z0-9]/gi,"").toUpperCase();
        if(data.motos.some(moto=>moto.id!==motoId&&String(moto.placa||"").replace(/[^a-z0-9]/gi,"").toUpperCase()===plate)){notify("Ya existe una moto registrada con esa placa.");return;}
       const moto={...d,modelo:d.linea,linea:d.linea,anio:Number(d.anio),cilindraje:Number(d.cilindraje),capacidad:Number(d.capacidad)||""};
@@ -140,7 +157,7 @@
       for(const [label,file] of [["frente",front],["reverso",back]])if(file){setReadStatus(form,"Leyendo "+label+" de la tarjeta…");const canvas=await loadImageCanvas(file);await worker.setParameters({tessedit_pageseg_mode:"6",preserve_interword_spaces:"1"});const whole=await worker.recognize(canvas);chunks.push(whole.data.text||"");if(label==="frente"){const original=await loadImageCanvas(file,false);await worker.setParameters({tessedit_pageseg_mode:"11"});const fullPhoto=await worker.recognize(original);chunks.push(fullPhoto.data.text||"");for(const [a,b] of [[.20,.48],[.37,.73],[.62,.99]]){await worker.setParameters({tessedit_pageseg_mode:"6"});const strip=await worker.recognize(cardStrip(canvas,a,b));chunks.push(strip.data.text||"")}}}
       if(back){try{const payload=await readPdf417(back);barcodeRead=!!payload;chunks.push(payload);/* El contenido se usa solo para extraer campos y luego se descarta. */}catch(error){barcodeRead=false;barcodeIssue=error?.message||"PDF417_ERROR"}}
       const detected=parseCardFields(chunks.join("\n"));let count=0;
-      for(const [key,value] of Object.entries(detected)){const input=form.elements.namedItem(key);if(input&&value){input.value=value;count++}}
+      for(const [key,value] of Object.entries(detected)){const input=form.elements.namedItem(key);if(input&&value){input.value=uppercaseMotoValue(key,value);count++}}
       const missing=cardFields.filter(([key,,, ,required])=>required&&!String(form.elements.namedItem(key)?.value||"").trim()).map(([,label])=>label.replace(/ \(obligatorio\)/i,""));
       if(worker){await worker.terminate();worker=null}
       const codeText=barcodeRead?" Se leyó el código PDF417 del reverso.":(back?(barcodeIssue.startsWith("PDF417_LIBRARY")?" El lector PDF417 no está disponible en este navegador.":" No se detectó el PDF417 con claridad. Prueba una foto enfocada y sin reflejo."):"");

@@ -174,6 +174,41 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
    await receiving.close();
    console.log("Inspección sin cruces, 7 controles y guardado",width,"OK");
   }
+  for (const width of [390,1330]){
+   reset();const motos=await pageFor(width);
+   if(width<700)await motos.locator("#menu-toggle").click();
+   await motos.locator('.nav [data-view=motos]').click();
+   await motos.locator("#v-motos [data-new=moto]").click();
+   const plate=motos.locator("#moto-placa"), brand=motos.locator("#moto-marca"), model=motos.locator("#moto-linea");
+   assert.equal(await plate.getAttribute("autocapitalize"),"characters");
+   await plate.pressSequentially("xyz-41f");
+   await brand.fill("benelli");
+   await model.fill("trK 251-x");
+   assert.equal(await plate.inputValue(),"XYZ-41F");
+   assert.equal(await brand.inputValue(),"BENELLI");
+   assert.equal(await model.inputValue(),"TRK 251-X");
+   await motos.locator("#moto-cliente").fill("Ana de prueba");
+   await motos.locator("#moto-telefono").fill("3000000100");
+   await motos.locator("#moto-anio").fill("2024");
+   await motos.getByRole("button",{name:"Guardar moto"}).click();
+   const created=(await snapshot(motos)).motos.find(item=>item.placa==="XYZ-41F");
+   assert(created && created.cliente==="Ana de prueba" && created.marca==="BENELLI" && created.modelo==="TRK 251-X");
+   await motos.locator('[data-edit-moto="'+created.id+'"]').click();
+   assert.equal(await model.inputValue(),"TRK 251-X");
+   await brand.fill("hónda");
+   await model.fill("cb 190r");
+   await plate.fill("qrs-09a");
+   await model.focus();
+   await model.evaluate(input=>{input.setSelectionRange(1,1);});
+   await motos.keyboard.insertText("x");
+   assert.equal(await model.inputValue(),"CXB 190R");
+   assert.equal(await model.evaluate(input=>input.selectionStart),2);
+   await motos.getByRole("button",{name:"Guardar moto"}).click();
+   const edited=(await snapshot(motos)).motos.find(item=>item.id===created.id);
+   assert.deepEqual([edited.placa,edited.marca,edited.modelo,edited.linea,edited.cliente],["QRS-09A","HÓNDA","CXB 190R","CXB 190R","Ana de prueba"]);
+   assert.deepEqual(motos.errors,[]);await motos.close();
+   console.log("Mayúsculas al registrar, editar, escribir y pegar",width,"OK");
+  }
   if(process.env.JBIKER_HEADER_ONLY==="1")return;
   for(const width of [320,390,1330]){
    reset();const page=await pageFor(width);
