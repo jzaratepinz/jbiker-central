@@ -25,7 +25,11 @@
     return Boolean(q&&q.estado==="Aprobada"&&!q.revisionAdicional);
   };
   const total = order => window.JBIKER_CHARGE_TOTAL(order);
-  const canReturn=order=>!closed(order)&&!order.trabajo?.trim()&&!order.trabajoIniciado&&!order.tiempoTrabajoMs&&!(order.repuestosUsados||[]).length&&!paid(order);
+  // Evidence for an approved revision never reuses the original work notes.
+  const extraWork=order=>Array.isArray(order.trabajosAdicionales)?order.trabajosAdicionales:[];
+  const pendingExtra=order=>extraWork(order).find(item=>!item.realizado?.trim()||!item.fechaRegistro);
+  window.JBIKER_EXTRA_PENDING=order=>Boolean(pendingExtra(order));
+  const canReturn=order=>!closed(order)&&!order.trabajo?.trim()&&!extraWork(order).some(item=>item.realizado?.trim())&&!order.trabajoIniciado&&!order.tiempoTrabajoMs&&!(order.repuestosUsados||[]).length&&!paid(order);
   function showOrder(order){
     closeModal();go("ordenes");
     searchInput.value=order.num;document.getElementById("order-status-filter").value="all";
@@ -282,9 +286,36 @@
     };
   }
 
+  function recordExtraWork(id){
+    const order=findOrder(id), item=order&&pendingExtra(order);
+    if(!item||!authorized(order)||!["En reparación","Lista para entregar"].includes(order.estado))return;
+    title.textContent=`Registrar trabajo adicional · ${order.num}`;
+    form.className="form";
+    const work=(item.conceptos||[]).map(line=>`<li>${esc(line.concepto)} × ${esc(line.cantidad)}</li>`).join("");
+    form.innerHTML=`<div class="field wide"><b>Conceptos autorizados · versión ${esc(item.version)}</b><ul>${work}</ul><small>Este registro no modifica el diagnóstico ni el trabajo original.</small></div><div class="field wide"><label for="extra-work-note">Trabajo adicional realizado *</label><textarea id="extra-work-note" name="realizado" rows="4" maxlength="600" required placeholder="Describe qué hiciste en los conceptos que el cliente aprobó"></textarea></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar trabajo adicional</button></div>`;
+    modal.classList.add("open");document.getElementById("cancel").onclick=closeModal;
+    document.getElementById("extra-work-note").focus();
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(findOrder(id)!==order||pendingExtra(order)!==item||!authorized(order)||!["En reparación","Lista para entregar"].includes(order.estado))return notify("La orden cambió. Vuelve a abrirla.");
+      const note=form.elements.realizado.value.trim();
+      if(!note||note.length>600)return notify("Describe el trabajo adicional realizado.");
+      const before={record:order.trabajosAdicionales,estado:order.estado,history:order.historialEstados,verified:order.verificada};
+      order.trabajosAdicionales=extraWork(order).map(work=>work===item?{...work,realizado:note,fechaRegistro:new Date().toISOString()}:work);
+      if(order.estado==="Lista para entregar"){delete order.verificada;setOrderState(order,"En reparación");}
+      try{save();}catch{
+        order.trabajosAdicionales=before.record;order.estado=before.estado;
+        restoreProp(order,"historialEstados",before.history);restoreProp(order,"verificada",before.verified);
+        notify("No se pudo guardar. Conservamos lo que digitaste.");return;
+      }
+      closeModal();render();notify(pendingExtra(order)?"Trabajo guardado. Quedan adicionales por registrar.":"Trabajo adicional guardado. Verifica la orden antes de entregar.");
+    };
+  }
+
   /** Records an optional payment and marks the order delivered with balance. */
   function deliveryForm(id) {
     const order=findOrder(id);if(!order||order.estado!=="Lista para entregar"||!authorized(order))return notify("La orden necesita una cotización aprobada para entregar.");
+    if(pendingExtra(order))return notify("Registra el trabajo adicional antes de entregar.");
     const nextServiceKm = order.kilometraje ? Number(order.kilometraje) + 3000 : "";
     const nextServiceDate = businessDate(new Date(), 90);
     title.textContent = `Entrega y pago · ${order.num}`; form.className = "form";
@@ -292,7 +323,7 @@
     modal.classList.add("open"); document.getElementById("cancel").onclick = closeModal;
     form.onsubmit = e => {
       e.preventDefault();
-      if (findOrder(id) !== order || order.estado !== "Lista para entregar" || !authorized(order)) { notify("La orden cambió. Ábrela de nuevo para registrar la entrega."); return; }
+      if (findOrder(id) !== order || order.estado !== "Lista para entregar" || !authorized(order) || pendingExtra(order)) { notify("La orden cambió. Ábrela de nuevo para registrar la entrega."); return; }
       const d = Object.fromEntries(new FormData(form)), value = paymentAmount(order, d, true);
       if (value === null) return;
       const now = new Date(), timestamp = now.toISOString();
@@ -374,7 +405,8 @@
     if (!visibleOrders.length) { root.innerHTML = '<div class="card order-empty">No hay órdenes que coincidan con los filtros.</div>'; return; }
     root.innerHTML = visibleOrders.slice().reverse().map(o => {
       const q = linkedQuote(o), used = o.repuestosUsados || [];
-      const id=esc(o.id);
+      const id=esc(o.id), extra=pendingExtra(o);
+      const extraButton=`<button class="btn" data-order-extra-work="${id}">Registrar trabajo adicional</button>`;
       const diagLabel=["En reparación","Esperando repuesto"].includes(o.estado)?o.trabajo?"Editar trabajo realizado":"Registrar trabajo realizado":o.diagnostico?"Editar diagnóstico":"Registrar diagnóstico";
       const diag=(main=false)=>`<button class="btn${main?"":" light"}" data-order-diagnosis="${id}">${diagLabel}</button>`;
       const secondaryReturn=canReturn(o)?`<button class="btn light" data-return-order="${id}">Devolver sin reparación</button>`:"";
@@ -395,16 +427,17 @@
       }else if(o.estado==="Autorizada"){
         primary=o.diagnostico?.trim()?`<button class="btn" data-order-state="En reparación" data-order-id="${id}">Iniciar reparación</button>`:diag(true);secondary=secondaryReturn;hint=o.diagnostico?"El presupuesto aprobado ya está vinculado.":"Registra el diagnóstico antes de iniciar el trabajo.";
       }else if(["En reparación","Esperando repuesto"].includes(o.estado)){
-        primary=o.estado==="Esperando repuesto"?`<button class="btn" data-order-state="En reparación" data-order-id="${id}">Reanudar reparación</button>`:!o.trabajo?.trim()?diag(true):`<button class="btn" data-order-state="Lista para entregar" data-order-id="${id}">Verificar y dejar lista</button>`;
+        primary=o.estado==="Esperando repuesto"?`<button class="btn" data-order-state="En reparación" data-order-id="${id}">Reanudar reparación</button>`:!o.trabajo?.trim()?diag(true):extra?extraButton:`<button class="btn" data-order-state="Lista para entregar" data-order-id="${id}">Verificar y dejar lista</button>`;
         secondary=(o.estado==="En reparación"?`<button class="btn light" data-work-timer="${id}">${o.trabajoIniciado?"■ Pausar tiempo":"▶ Iniciar tiempo"}</button>`:'<span class="badge">Tiempo pausado</span>')+
           (primary===diag(true)?"":diag())+`<button class="btn light" data-used-part="${id}">＋ Registrar repuesto usado</button>`+(o.estado==="En reparación"?`<button class="btn light" data-order-state="Esperando repuesto" data-order-id="${id}">Esperando repuesto</button>`:"");
-        hint=o.estado==="Esperando repuesto"?"Reanuda cuando tengas el repuesto.":!o.trabajo?.trim()?"Registra el trabajo realizado antes de dejarla lista.":"Comprueba el trabajo antes de avisar al cliente.";
+        hint=o.estado==="Esperando repuesto"?"Reanuda cuando tengas el repuesto.":!o.trabajo?.trim()?"Registra el trabajo realizado antes de dejarla lista.":extra?"Registra el adicional que el cliente ya aprobó, por separado del trabajo anterior.":"Comprueba el trabajo antes de avisar al cliente.";
       }else if(o.estado==="Lista para entregar"){
-        primary=`<button class="btn" data-deliver-order="${id}">Registrar pago y entregar</button>`;secondary=`<button class="btn light" data-order-whatsapp="${id}">Avisar por WhatsApp</button>`;hint="Confirma la entrega física y registra solo lo recibido.";
+        if(extra){primary=extraButton;hint="Hay un trabajo adicional por registrar. La entrega sigue bloqueada.";}else{primary=`<button class="btn" data-deliver-order="${id}">Registrar pago y entregar</button>`;secondary=`<button class="btn light" data-order-whatsapp="${id}">Avisar por WhatsApp</button>`;hint="Confirma la entrega física y registra solo lo recibido."; }
       }
       const next=`<div class="order-next"><small>${closed(o)?"ESTADO DE LA VISITA":"PRÓXIMO PASO"}</small><p>${esc(hint)}</p>${primary}</div>`;
       const flow = historyChips(o);
-      return `<article class="card order-card"><header class="order-head"><div><span class="order-number">${esc(o.num)}</span><h2>${esc(bikeName(o.motoId))}</h2><small>${esc(o.cliente)} · recibido ${date(businessDate(new Date(o.recibido)))}</small></div><span class="badge ${o.estado==="Entregada"?"":o.estado==="Lista para entregar"?"": "pending"}">${esc(o.estado)}</span></header><div class="order-actions order-primary">${next}</div><div class="order-flow" aria-label="Historial de estados">${flow}</div><div class="order-details"><p><b>Solicitud:</b> ${esc(o.motivo)}</p>${o.devolucion?`<p><b>Devolución:</b> ${date(businessDate(new Date(o.devolucion.fecha)))} · ${esc(o.devolucion.motivo)}</p>`:""}${o.tecnico?`<p><b>Mecánico:</b> ${esc(o.tecnico)}</p>`:""}${o.tiempoTrabajoMs||o.trabajoIniciado?`<p><b>Tiempo de trabajo:</b> ${Math.floor(((Number(o.tiempoTrabajoMs)||0)+(o.trabajoIniciado?Math.max(0,Date.now()-Date.parse(o.trabajoIniciado)):0))/60000)} min</p>`:""}${o.kilometraje!==""?`<span>Kilometraje: ${Number(o.kilometraje).toLocaleString("es-CO")} km</span>`:""}${o.combustible?`<span>Combustible: ${esc(o.combustible)}</span>`:""}${o.observaciones?`<p><b>Ingreso:</b> ${esc(o.observaciones)}</p>`:""}${o.checklist?.length?`<p><b>Checklist de ingreso:</b> ${o.checklist.map((item)=>esc(typeof item==="string"?item:`${item.nombre}: ${item.estado}`)).join(" · ")}</p>`:""}${o.aceptacion?`<small>El cliente confirmó la revisión del estado de ingreso.</small>`:""}${o.firmaRecepcion?`<img class="signature-preview" src="${esc(o.firmaRecepcion)}" alt="Firma de recepción">`:""}${o.diagnostico?`<p><b>Diagnóstico:</b> ${esc(o.diagnostico)}</p><p><b>Trabajo:</b> ${esc(o.trabajo||"")}</p>${o.trabajoPropuesto?`<p><b>Trabajo propuesto:</b> ${esc(o.trabajoPropuesto)}</p>`:""}`:""}${o.fotos?.length?`<div class="order-photos">${o.fotos.map((src,i)=>`<img src="${esc(src)}" alt="Foto ${i+1} del ingreso de ${esc(o.num)}">`).join("")}</div>`:""}${q?`<p><b>Cotización:</b> ${esc(q.num)} · ${esc(q.estado)} · ${cash(quoteTotal(q))}${q.revisionAdicional?" (aprobado: "+cash(total(o))+")":""}</p>`:""}${used.length?`<div class="used-parts"><b>Repuestos usados</b>${used.map(p=>`<span>${esc(p.nombre)} × ${p.cantidad}</span>`).join("")}</div>`:""}${o.estado==="Entregada"?`<p><b>Pagado:</b> ${cash(paid(o))} · <b>Saldo:</b> ${cash(balance(o))}</p>${(o.pagos||[]).map(p=>`<small>${cash(p.valor)} · ${esc(p.medio)} · ${date(businessDate(new Date(p.fecha)))}</small>`).join("<br>")}`:""}</div><footer class="order-actions">${secondary?'<div class="order-secondary">'+secondary+'</div>':""}${q?`<button class="text-button" data-print="${esc(q.id)}">Ver cotización PDF</button><button class="text-button" data-whatsapp="${esc(q.id)}">Enviar cotización</button><button class="text-button" data-request-approval="${esc(q.id)}">Solicitar aprobación</button>`:""}</footer></article>`;
+      const evidence=extraWork(o).map(item=>`<p><b>Adicional v${esc(item.version)} · ${item.fechaRegistro?"Realizado":"Por registrar"}:</b> ${(item.conceptos||[]).map(line=>esc(line.concepto)).join(", ")}${item.realizado?" · "+esc(item.realizado):""}</p>`).join("");
+      return `<article class="card order-card"><header class="order-head"><div><span class="order-number">${esc(o.num)}</span><h2>${esc(bikeName(o.motoId))}</h2><small>${esc(o.cliente)} · recibido ${date(businessDate(new Date(o.recibido)))}</small></div><span class="badge ${o.estado==="Entregada"?"":o.estado==="Lista para entregar"?"": "pending"}">${esc(o.estado)}</span></header><div class="order-actions order-primary">${next}</div><div class="order-flow" aria-label="Historial de estados">${flow}</div><div class="order-details"><p><b>Solicitud:</b> ${esc(o.motivo)}</p>${o.devolucion?`<p><b>Devolución:</b> ${date(businessDate(new Date(o.devolucion.fecha)))} · ${esc(o.devolucion.motivo)}</p>`:""}${o.tecnico?`<p><b>Mecánico:</b> ${esc(o.tecnico)}</p>`:""}${o.tiempoTrabajoMs||o.trabajoIniciado?`<p><b>Tiempo de trabajo:</b> ${Math.floor(((Number(o.tiempoTrabajoMs)||0)+(o.trabajoIniciado?Math.max(0,Date.now()-Date.parse(o.trabajoIniciado)):0))/60000)} min</p>`:""}${o.kilometraje!==""?`<span>Kilometraje: ${Number(o.kilometraje).toLocaleString("es-CO")} km</span>`:""}${o.combustible?`<span>Combustible: ${esc(o.combustible)}</span>`:""}${o.observaciones?`<p><b>Ingreso:</b> ${esc(o.observaciones)}</p>`:""}${o.checklist?.length?`<p><b>Checklist de ingreso:</b> ${o.checklist.map((item)=>esc(typeof item==="string"?item:`${item.nombre}: ${item.estado}`)).join(" · ")}</p>`:""}${o.aceptacion?`<small>El cliente confirmó la revisión del estado de ingreso.</small>`:""}${o.firmaRecepcion?`<img class="signature-preview" src="${esc(o.firmaRecepcion)}" alt="Firma de recepción">`:""}${o.diagnostico?`<p><b>Diagnóstico:</b> ${esc(o.diagnostico)}</p><p><b>Trabajo:</b> ${esc(o.trabajo||"")}</p>${o.trabajoPropuesto?`<p><b>Trabajo propuesto:</b> ${esc(o.trabajoPropuesto)}</p>`:""}`:""}${o.fotos?.length?`<div class="order-photos">${o.fotos.map((src,i)=>`<img src="${esc(src)}" alt="Foto ${i+1} del ingreso de ${esc(o.num)}">`).join("")}</div>`:""}${evidence}${q?`<p><b>Cotización:</b> ${esc(q.num)} · ${esc(q.estado)} · ${cash(quoteTotal(q))}${q.revisionAdicional?" (aprobado: "+cash(total(o))+")":""}</p>`:""}${used.length?`<div class="used-parts"><b>Repuestos usados</b>${used.map(p=>`<span>${esc(p.nombre)} × ${p.cantidad}</span>`).join("")}</div>`:""}${o.estado==="Entregada"?`<p><b>Pagado:</b> ${cash(paid(o))} · <b>Saldo:</b> ${cash(balance(o))}</p>${(o.pagos||[]).map(p=>`<small>${cash(p.valor)} · ${esc(p.medio)} · ${date(businessDate(new Date(p.fecha)))}</small>`).join("<br>")}`:""}</div><footer class="order-actions">${secondary?'<div class="order-secondary">'+secondary+'</div>':""}${q?`<button class="text-button" data-print="${esc(q.id)}">Ver cotización PDF</button><button class="text-button" data-whatsapp="${esc(q.id)}">Enviar cotización</button><button class="text-button" data-request-approval="${esc(q.id)}">Solicitar aprobación</button>`:""}</footer></article>`;
     }).join("");
   }
 
@@ -428,6 +461,13 @@
       const amount=quoteTotal(q);
       q.aprobacion={fecha:new Date().toISOString(),total:amount,medio:evidence.medio||"Registrada en JBiker",nota:evidence.nota||"",version:(Number(q.aprobacion?.version)||0)+1};
       const fromReady=o?.reanudarTrasAprobacion==="Lista para entregar";
+      if(o&&q.revisionAdicional){
+        const lines=(q.adicionales||[]).slice(q.revisionAdicional.cantidadAnterior);
+        if(lines.length)o.trabajosAdicionales=[...extraWork(o),{
+          id:crypto.randomUUID(),version:q.aprobacion.version,fechaAprobacion:q.aprobacion.fecha,
+          conceptos:lines.map(({concepto,cantidad,valor})=>({concepto,cantidad,valor}))
+        }];
+      }
       q.estado="Aprobada";delete q.revisionAdicional;
       if(o){
         if(fromReady)delete o.verificada;
@@ -514,7 +554,8 @@
       const order = findOrder(state.dataset.orderId), next = state.dataset.orderState;
       if(!order||!states.includes(next)||!authorized(order))return;
       if(!({"Autorizada":["En reparación"],"En reparación":["Esperando repuesto","Lista para entregar"],"Esperando repuesto":["En reparación"]}[order.estado]||[]).includes(next))return;
-      if (next === "Lista para entregar" && (!order.diagnostico || !order.trabajo)) { notify("Registra primero el diagnóstico y el trabajo realizado."); return; }
+      if(next==="Lista para entregar"&&pendingExtra(order))return notify("Registra todos los trabajos adicionales antes de verificar la orden.");
+      if (next === "Lista para entregar" && (!order.diagnostico?.trim() || !order.trabajo?.trim())) { notify("Registra primero el diagnóstico y el trabajo realizado."); return; }
       if(order.estado==="Autorizada"&&!order.diagnostico?.trim())return notify("Registra primero el diagnóstico.");
       if(next==="Lista para entregar"&&!confirm("¿Verificaste que el trabajo autorizado quedó terminado y la moto está lista para entregar?"))return;
       const before=structuredClone(order);
@@ -528,6 +569,7 @@
     }
     const payment = e.target.closest("[data-order-payment]");
     if (payment) return addPaymentForm(payment.dataset.orderPayment);
+    const extra=e.target.closest("[data-order-extra-work]");if(extra)return recordExtraWork(extra.dataset.orderExtraWork);
     const diagnosis = e.target.closest("[data-order-diagnosis]"); if(diagnosis)return diagnosisForm(diagnosis.dataset.orderDiagnosis);
     const part = e.target.closest("[data-used-part]"); if (part) return addPartForm(part.dataset.usedPart);
     const deliver = e.target.closest("[data-deliver-order]"); if (deliver) return deliveryForm(deliver.dataset.deliverOrder);

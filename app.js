@@ -101,7 +101,7 @@ function render() {
 function renderWorkshopToday(today) {
   document.querySelectorAll("[data-requires-view]").forEach((item) => { item.hidden = !canUseView(item.dataset.requiresView); });
   const orders = data.ordenes || [];
-  const ready=orders.filter(order=>order.estado==="Lista para entregar"&&data.cotizaciones.some(q=>(q.id===order.cotizacionId||q.ordenId===order.id)&&q.estado==="Aprobada"&&!q.revisionAdicional));
+  const ready=orders.filter(order=>order.estado==="Lista para entregar"&&!window.JBIKER_EXTRA_PENDING?.(order)&&data.cotizaciones.some(q=>(q.id===order.cotizacionId||q.ordenId===order.id)&&q.estado==="Aprobada"&&!q.revisionAdicional));
   const getBalance = (order) => {
     const charged=window.JBIKER_CHARGE_TOTAL(order);
     const paid = (order.pagos || []).reduce((sum, p) => sum + (Number(p.valor) || 0), 0);

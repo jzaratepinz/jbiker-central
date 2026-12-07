@@ -704,3 +704,9 @@ if (!createClient) {
 - El diagnóstico de ingreso guarda el trabajo propuesto por separado. En reparación, se registra el trabajo realizado; el siguiente paso es verificarlo antes de entregar.
 - La aprobación registra fecha, medio, versión y total. Un adicional pendiente pausa la orden y bloquea entrega; si se rechaza, se conserva lo aprobado. Aceptar un adicional después de que la moto estaba lista requiere volver a verificar.
 - La devolución sin reparación cierra la visita con motivo y constancia sin registrar cobro. El saldo por cobrar no suma cotizaciones pendientes o rechazadas. El cierre guarda el total aprobado con el que se entregó.
+
+### v49: evidencia del trabajo adicional
+
+- Cuando se aprueba una revisión con nuevos conceptos, la orden guarda un registro de trabajo por esa versión. El texto y el historial del trabajo original no se sustituyen.
+- **Registrar trabajo adicional** aparece como siguiente paso de la reparación cuando falta dicho registro. Está bloqueado dejar la moto lista o entregarla hasta guardar lo realizado en todos los adicionales aprobados, y después se vuelve a verificar.
+- Una revisión rechazada no crea un trabajo pendiente. Los registros previos se conservan y no se migran automáticamente.

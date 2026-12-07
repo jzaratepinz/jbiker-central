@@ -517,7 +517,7 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   await card.locator('[data-order-state="En reparación"]').click();await diagnostic(card,false);
   edges.once("dialog",d=>d.accept());
   await card.locator('[data-order-state="Lista para entregar"]').click();
-  async function extraPending(){
+  async function extraPending(previous=100000){
     await goEdge("cotizaciones");
     if((await panel.getAttribute("open"))===null)await panel.locator("summary").click();
     await panel.locator('[data-extra]').click();
@@ -525,8 +525,8 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
     await edges.locator('#extra-valor').fill('20000');await submit();
     assert.equal((await getOrder(second.id)).estado,"Esperando aprobación");
     const quote=(await local()).cotizaciones.find(q=>q.id===external.id);
-    assert.equal(quote.revisionAdicional.totalAnterior,100000);
-    assert.equal(await edges.locator("#n-receivable").textContent().then(s=>s.replace(/\D/g,'')),"180000");
+    assert.equal(quote.revisionAdicional.totalAnterior,previous);
+    assert.equal(await edges.locator("#n-receivable").textContent().then(s=>s.replace(/\D/g,'')),String(80000+previous));
     await goEdge("ordenes");
     assert.equal(await card.locator('[data-deliver-order]').count(),0);
     await card.getByRole("button",{name:"Revisar aprobación"}).click();
@@ -541,12 +541,42 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   const approved=(await local()).cotizaciones.find(q=>q.id===external.id);
   assert.equal(approved.aprobacion.total,120000);assert.equal(approved.aprobacion.medio,"WhatsApp");
   assert.equal((await getOrder(second.id)).estado,"En reparación","approved extras require verification again");
-  await goEdge("ordenes");edges.once("dialog",d=>d.accept());
-  await card.locator('[data-order-state="Lista para entregar"]').click();
+  await goEdge("ordenes");
+  assert.equal((await getOrder(second.id)).trabajosAdicionales.length,1);
+  assert.equal(await card.locator('[data-order-state="Lista para entregar"],[data-deliver-order]').count(),0);
+  assert(await card.getByRole("button",{name:"Registrar trabajo adicional"}).isVisible());
+  const originalWork=(await getOrder(second.id)).trabajo;
+  // Add a second approval before filling the first: neither pending item may be lost.
+  await extraPending(120000);await quoteDecision(external.id,"Aprobada");
+  await edges.waitForFunction(()=>document.getElementById("cloud-status").textContent==="Sincronizado");
+  await edges.reload();await edges.locator("#app-shell").waitFor({state:"visible"});await goEdge("ordenes");
+  assert.equal((await getOrder(second.id)).trabajosAdicionales.length,2);
+  async function completeExtra(note,quotaCase=false){
+    await card.getByRole("button",{name:"Registrar trabajo adicional"}).click();
+    await edges.locator("#extra-work-note").fill("   ");await submit();
+    assert(await edges.locator("#bg").isVisible(),"blank evidence must remain blocked");
+    await edges.locator("#extra-work-note").fill(note);
+    if(quotaCase){
+      await edges.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==="jbiker-central"){Storage.prototype.setItem=original;throw new Error("quota QA");}return original.call(this,k,v);};});
+      await submit();
+      assert(await edges.locator("#bg").isVisible());
+      assert.equal(await edges.locator("#extra-work-note").inputValue(),note);
+      assert.equal((await getOrder(second.id)).trabajosAdicionales[0].realizado,undefined);
+    }
+    await submit();await edges.locator("#bg").waitFor({state:"hidden"});
+  }
+  await completeExtra("Se completó el primer adicional autorizado.",true);
+  assert.equal(await card.locator('[data-order-state="Lista para entregar"]').count(),0);
+  await completeExtra("Se comprobó el segundo adicional.");
+  const completed=await getOrder(second.id);
+  assert.equal(completed.trabajo,originalWork);
+  assert(completed.trabajosAdicionales.every(t=>t.realizado&&t.fechaRegistro));
+  assert.equal(completed.trabajosAdicionales[0].conceptos[0].concepto,"Adicional de prueba");
+  edges.once("dialog",d=>d.accept());await card.locator('[data-order-state="Lista para entregar"]').click();
   await card.locator('[data-deliver-order]').click();
-  await edges.locator("#pay-value").fill("120000");await edges.locator("#pay-method").selectOption("Efectivo");await submit();
+  await edges.locator("#pay-value").fill("140000");await edges.locator("#pay-method").selectOption("Efectivo");await submit();
   const done=await getOrder(second.id);
-  assert.equal(done.estado,"Entregada");assert.equal(done.totalCerrado,120000);assert.equal(done.pagos[0].valor,120000);
+  assert.equal(done.estado,"Entregada");assert.equal(done.totalCerrado,140000);assert.equal(done.pagos[0].valor,140000);
   await intakeOpen();await edges.getByRole("button",{name:"Registrar moto nueva"}).click();
   await edges.locator("#moto-placa").fill("NVA12A");await edges.locator("#moto-marca").fill("Honda");
   await edges.locator("#moto-linea").fill("CB");await edges.locator("#moto-anio").fill("2023");
@@ -556,7 +586,7 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   assert(registered);assert.equal(await edges.locator("#receive-bike").inputValue(),registered.id);
   assert.equal((await local()).ordenes.filter(o=>o.motoId===registered.id).length,0,"the motorcycle form must not create a work order");
   assert.deepEqual(edges.errors,[]);await edges.close();
-  console.log("Checklist individual, OT única, devolución sin deuda, enlace de cotización, adicional rechazado/aprobado y cobro autorizado OK");
+  console.log("Checklist individual, OT única, devolución sin deuda, enlace de cotización, adicionales aprobados por separado; bloqueo, vacío, cuota, recarga y cobro autorizado OK");
 
   reset(); const a=await pageFor(1330), b=await pageFor(390);
   await a.evaluate(()=>{data.partes[0].stock=8;save();document.querySelector("#cloud-signout").click();});
