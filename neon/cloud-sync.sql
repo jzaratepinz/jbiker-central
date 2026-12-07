@@ -15,7 +15,17 @@ create or replace function public.is_jbiker_admin()
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.app_admins a
-    where a.user_id = (select auth.user_id())
+    where a.user_id in (
+        (select auth.user_id()),
+        (select auth.jwt() ->> 'sub'),
+        (select auth.jwt() ->> 'userId'),
+        (select auth.jwt() ->> 'user_id')
+      )
+       or exists (
+         select 1 from neon_auth."user" u
+         where u.id::text = a.user_id
+           and lower(u.email) = lower((select auth.jwt() ->> 'email'))
+       )
   );
 $$;
 revoke all on function public.is_jbiker_admin() from public;
@@ -26,7 +36,20 @@ create or replace function public.is_jbiker_principal()
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.app_admins a
-    where a.user_id = (select auth.user_id()) and a.role = 'principal'
+    where a.role = 'principal'
+      and (
+        a.user_id in (
+          (select auth.user_id()),
+          (select auth.jwt() ->> 'sub'),
+          (select auth.jwt() ->> 'userId'),
+          (select auth.jwt() ->> 'user_id')
+        )
+        or exists (
+          select 1 from neon_auth."user" u
+          where u.id::text = a.user_id
+            and lower(u.email) = lower((select auth.jwt() ->> 'email'))
+        )
+      )
   );
 $$;
 revoke all on function public.is_jbiker_principal() from public;
@@ -63,3 +86,4 @@ begin
     execute format('alter table public.%I enable row level security', table_name);
   end loop;
 end $$;
+
