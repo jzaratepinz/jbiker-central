@@ -20,6 +20,7 @@ export function createClient() {
  return {
   auth: {
    getSession: async()=>({data:sessionStorage.getItem("qa-signedout")?null:{user:currentUser}}),
+   updateUser: async values=>{ Object.assign(currentUser, values); return {error:null}; },
    signOut: async()=>{ await fetch("/__signout", {method:"POST"}); sessionStorage.setItem("qa-signedout","1"); return {error:null}; },
   },
   rpc: async name=>({data:name==="jbiker_principal_id"?"workshop":name==="jbiker_list_admins"?[]:true}),
@@ -108,6 +109,24 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
    }
    assert.deepEqual(page.errors,[]); await page.close();
    console.log("Cabecera",useWebkit?"WebKit/iPhone":"Chromium",width,height,"OK");
+  }
+  for(const width of [390,1330]){
+   reset(); const profilePage=await pageFor(width);
+   await profilePage.locator("#profile-open").click();
+   assert.equal(await profilePage.locator("#profile-photo").getAttribute("capture"),null);
+   // Also exercise the browser-native fallback decoder for a selected file.
+   if(width===390)await profilePage.evaluate(()=>{window.createImageBitmap=()=>Promise.reject(new Error("use fallback"));});
+   const chooserPromise=profilePage.waitForEvent("filechooser",{timeout:8000});
+   await profilePage.locator("#profile-photo-pick").click();
+   const chooser=await chooserPromise;
+   await chooser.setFiles({name:"foto-prueba.png",mimeType:"image/png",buffer:fs.readFileSync(path.join(root,"icons","icon-192.png"))});
+   await profilePage.waitForFunction(()=>document.getElementById("profile-message").textContent.includes("Foto lista"));
+   assert.match(await profilePage.locator("#profile-preview").getAttribute("src"),/^data:image\/jpeg/);
+   await profilePage.locator("#profile-save").click();
+   await profilePage.waitForFunction(()=>document.getElementById("profile-message").textContent.includes("Perfil actualizado"));
+   assert.match(await profilePage.locator("#profile-avatar").getAttribute("src"),/^data:image\/jpeg/);
+   assert.deepEqual(profilePage.errors,[]); await profilePage.close();
+   console.log("Selector de archivo → vista previa → guardar foto",useWebkit?"WebKit":"Chromium",width,"OK");
   }
   if(process.env.JBIKER_HEADER_ONLY==="1")return;
   for(const width of [320,390,1330]){
@@ -203,14 +222,68 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   const linked=records.ordenes.find(row=>row.id===newOrder.id);
   assert.equal(linked.estado,"Esperando aprobación");
   assert.equal(records.cotizaciones.find(q=>q.id===linked.cotizacionId).ordenId,linked.id);
-  await intake.locator("#mobile-more").click();
-  await intake.locator('.nav [data-view=finanzas]').click();
+  const mobileNav=async view=>{
+    await intake.locator("#mobile-more").click();
+    await intake.locator('.nav [data-view='+view+']').click();
+  };
+  const stateOf=async()=> (await snapshot(intake)).ordenes.find(row=>row.id===newOrder.id);
+  await mobileNav("cotizaciones");
+  const quoteDetails=intake.locator('details[data-quote-id="'+linked.cotizacionId+'"]');
+  await quoteDetails.locator("summary").click();
+  await quoteDetails.locator("[data-status]").selectOption("Aprobada");
+  assert.equal((await stateOf()).estado,"Autorizada");
+  await mobileNav("ordenes");
+  const orderCard=()=>intake.locator(".order-card").filter({hasText:newOrder.num});
+  await orderCard().locator('[data-order-state="En reparación"]').click();
+  await orderCard().locator("[data-work-timer]").click();
+  assert((await stateOf()).trabajoIniciado);
+  await orderCard().locator('[data-order-state="Esperando repuesto"]').click();
+  assert.equal((await stateOf()).estado,"Esperando repuesto");
+  assert.equal((await stateOf()).trabajoIniciado,undefined);
+  assert.equal(await orderCard().locator("[data-work-timer]").count(),0);
+  assert(await orderCard().getByText("Tiempo pausado",{exact:true}).isVisible());
+  await orderCard().locator('[data-order-state="En reparación"]').click();
+  await orderCard().locator('[data-order-state="Lista para entregar"]').click();
+  assert.equal((await stateOf()).estado,"En reparación");
+  await orderCard().locator("[data-order-diagnosis]").click();
+  await intake.locator("#diagnosis").fill("Validación QA: filtro sucio.");
+  await intake.locator("#work-done").fill("Limpieza y reemplazo.");
+  await intake.locator("#form .actions button").last().click();
+  await orderCard().locator("[data-used-part]").click();
+  await intake.locator("#used-part").selectOption("p1");
+  await intake.locator("#used-qty").fill("7");
+  await intake.locator("#form .actions button").last().click();
+  assert.equal((await snapshot(intake)).partes[0].stock,6);
+  await intake.locator("#used-qty").fill("2");
+  await intake.locator("#form .actions button").last().click();
+  assert.equal((await snapshot(intake)).partes[0].stock,4);
+  await orderCard().locator('[data-order-state="Lista para entregar"]').click();
+  await orderCard().locator("[data-deliver-order]").click();
+  await intake.locator("#pay-value").fill("10000");
+  await intake.locator("#pay-method").selectOption("Efectivo");
+  await intake.locator("#form .actions button").last().click();
+  const partial=await stateOf();
+  assert.equal(partial.estado,"Entregada");
+  assert.equal(partial.pagos[0].valor,10000);
+  await orderCard().locator("[data-order-payment]").click();
+  assert.equal(await intake.locator("#payment-amount").getAttribute("max"),"15050");
+  await intake.locator("#payment-amount").fill("15050");
+  await intake.locator("#payment-method").selectOption("Transferencia");
+  await intake.locator("#form .actions button").last().click();
+  assert.equal((await stateOf()).entregada,partial.entregada);
+  assert.equal((await stateOf()).pagos.reduce((sum,item)=>sum+item.valor,0),25050);
+  assert.equal(await orderCard().locator("[data-order-payment]").count(),0);
+  await intake.waitForFunction(()=>document.getElementById("cloud-status").textContent==="Sincronizado");
+  await intake.reload();await intake.locator("#app-shell").waitFor({state:"visible"});
+  assert.equal((await stateOf()).pagos.length,2);
+  console.log("NUEVO PASA: aprobación → pausa por repuesto → diagnóstico → stock → entrega parcial → abono final → recarga.");
+  await mobileNav("finanzas");
   await intake.locator('[data-finance-filter=type]').selectOption("Pago recibido");
   assert(await intake.getByText("Pago recibido",{exact:true}).last().isVisible());
   const csvDownload=intake.waitForEvent("download");
   await intake.locator("[data-export-csv]").click();
   const csv=fs.readFileSync(await (await csvDownload).path(),"utf8");
-  assert(csv.includes('"Pago recibido"')&&csv.includes("20000"));
+  assert(csv.includes('"Pago recibido"')&&csv.includes("20000")&&csv.includes("15050")&&csv.includes("10000"));
   assert.deepEqual(intake.errors,[]);await intake.close();
   console.log("Agenda → recepción → cotización vinculada + Caja/CSV en móvil OK");
 

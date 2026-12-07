@@ -409,7 +409,7 @@
 <button type="button" class="profile-close" id="profile-close" aria-label="Cerrar perfil">×</button>
 </div>
 <div class="profile-summary">
-<button type="button" class="profile-photo-picker" id="profile-photo-pick" aria-label="Cambiar foto de perfil" aria-controls="profile-photo">
+<button type="button" class="profile-photo-picker" id="profile-photo-pick" aria-label="Elegir foto de perfil" aria-controls="profile-photo">
 <img class="profile-avatar" id="profile-preview" alt="Foto de perfil">
 <span class="profile-avatar-placeholder" id="profile-preview-fallback" aria-hidden="true">J</span>
 <span class="profile-photo-pencil" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></span>
@@ -417,7 +417,7 @@
 <div class="profile-summary-copy">
 <strong id="profile-summary-name">Administrador</strong>
 <span class="profile-role" id="profile-role">Administrador</span>
-<small class="profile-photo-hint">Pulsa el lápiz para cambiar la foto</small>
+<small class="profile-photo-hint">Pulsa el lápiz para elegir una foto de tu galería o tus archivos.</small>
 </div>
 </div>
 <nav class="profile-tabs" role="tablist" aria-label="Opciones de perfil">
@@ -426,7 +426,7 @@
 </nav>
 <section class="profile-section" id="profile-account-section" role="tabpanel" aria-labelledby="profile-account-tab" data-profile-section="account">
 <form class="profile-form" id="profile-form">
-<input id="profile-photo" type="file" accept="image/*" capture="user" hidden aria-label="Seleccionar foto de perfil">
+<input id="profile-photo" type="file" accept="image/*" hidden aria-label="Elegir una foto de perfil">
 <label>Nombre<input id="profile-name" name="profileName" autocomplete="name" maxlength="80" required>
 </label>
 <p class="profile-note">Correo de acceso: <strong id="profile-email-value"></strong>. El cambio de correo requiere un flujo de verificación de Neon.</p>
@@ -478,13 +478,13 @@
 </script>
 <script defer src="./moto-card.js?v=18">
 </script>
-<script defer src="./workflow.js?v=9">
+<script defer src="./workflow.js?v=10">
 </script>
 <script defer src="./operations.js?v=6">
 </script>
 <script defer src="./neon-config.js?v=4">
 </script>
-<script type="module" src="./cloud-sync.js?v=13">
+<script type="module" src="./cloud-sync.js?v=14">
 </script>
 <script defer src="./pwa.js?v=3">
 </script>

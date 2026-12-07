@@ -538,33 +538,71 @@ profilePanel.addEventListener("click", (event) => {
   if (event.target === profilePanel) profilePanel.hidden = true;
 });
 
-document.getElementById("profile-photo-pick").addEventListener("click", () => profilePhotoInput.click());
+document.getElementById("profile-photo-pick").addEventListener("click", () => {
+  profilePhotoInput.value = "";
+  profilePhotoInput.click();
+});
 
+/** Uses the browser's image decoder when createImageBitmap cannot open a selected photo. */
+async function makeProfileThumbnail(file) {
+  let source;
+  try {
+    try { source = await createImageBitmap(file); } catch {
+      const imageData = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = reject;
+        image.src = imageData;
+      });
+      source = image;
+    }
+    const width = source.naturalWidth || source.width, height = source.naturalHeight || source.height;
+    if (!width || !height) throw new Error("La imagen no tiene dimensiones válidas.");
+    const canvas = document.createElement("canvas");
+    const ratio = Math.min(1, 320 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = Math.max(1, Math.round(height * ratio));
+    canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.78);
+  } finally {
+    source?.close?.();
+  }
+}
+let selectingProfilePhoto = 0;
 profilePhotoInput.addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
-  if (!file.type.startsWith("image/")) {
+  if (file.type && !file.type.startsWith("image/")) {
     profileMessage.textContent = "Elige una imagen válida.";
     profileMessage.dataset.error = "true";
     return;
   }
+  const request = ++selectingProfilePhoto;
+  const owner = currentUser?.id;
+  const saveButton = document.getElementById("profile-save");
+  if (saveButton.dataset.saving === "true") return;
+  saveButton.disabled = true;
   try {
-    const bitmap = await createImageBitmap(file);
-    const canvas = document.createElement("canvas");
-    const ratio = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
-    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
-    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
-    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    profileImage = canvas.toDataURL("image/jpeg", 0.78);
-    document.getElementById("profile-preview").src = profileImage;
+    const preview = await makeProfileThumbnail(file);
+    if (request !== selectingProfilePhoto || !owner || currentUser?.id !== owner) return;
+    profileImage = preview;
+    document.getElementById("profile-preview").src = preview;
     document.getElementById("profile-preview").hidden = false;
     document.getElementById("profile-preview-fallback").hidden = true;
     profileMessage.textContent = "Foto lista. Guarda el perfil para sincronizarla.";
     profileMessage.dataset.error = "false";
   } catch {
-    profileMessage.textContent = "No se pudo leer esa imagen.";
+    if (request !== selectingProfilePhoto || currentUser?.id !== owner) return;
+    profileMessage.textContent = "No se pudo abrir esa foto. Prueba con una imagen JPG o PNG.";
     profileMessage.dataset.error = "true";
+  } finally {
+    if (request === selectingProfilePhoto) saveButton.disabled = false;
   }
 });
 
@@ -810,7 +848,9 @@ document.getElementById("admin-editor-revoke").addEventListener("click", () => {
 profileForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = document.getElementById("profile-save");
+  if (button.disabled) return;
   button.disabled = true;
+  button.dataset.saving = "true";
   profileMessage.textContent = "Guardando perfil…";
   profileMessage.dataset.error = "false";
   try {
@@ -828,6 +868,7 @@ profileForm.addEventListener("submit", async (event) => {
     profileMessage.textContent = error.message || "No se pudo guardar el perfil.";
     profileMessage.dataset.error = "true";
   } finally {
+    delete button.dataset.saving;
     button.disabled = false;
   }
 });
