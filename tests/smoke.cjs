@@ -104,6 +104,8 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
    assert(await page.locator("#profile-panel").isVisible());
    await page.locator("#profile-close").click();
    if(width<=700) {
+    assert.deepEqual((await page.locator(".mobile-quick button").allTextContents()).map(label=>label.trim()),["Resumen","Órdenes","＋ Recibir"]);
+    assert.equal(await page.locator('[aria-controls="workshop-sidebar"]').count(),1);
     await page.locator("#menu-toggle").click();
     assert(await page.evaluate(()=>document.querySelector(".side").getBoundingClientRect().top>=document.querySelector(".workshop-header").getBoundingClientRect().bottom));
    }
@@ -135,7 +137,7 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll("body *")].map(node=>[node.id||node.className,node.getBoundingClientRect().right,node.getBoundingClientRect().width]).filter(([,right,width])=>width&&right>innerWidth).slice(0,24))));
    if(width<700){
     assert(await page.locator(".mobile-quick").isVisible());
-    await page.locator("#mobile-more").click();assert(await page.locator(".nav").isVisible());
+    await page.locator("#menu-toggle").click();assert(await page.locator(".nav").isVisible());
     await page.locator('.nav [data-view=ordenes]').click();
    }else await page.locator('.nav [data-view=ordenes]').click();
    await page.locator("#order-search").fill("abc12d");assert(await page.getByText("OT-001",{exact:false}).first().isVisible());
@@ -194,7 +196,7 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
 
   reset();
   const intake=await pageFor(390);
-  await intake.locator("#mobile-more").click();
+  await intake.locator("#menu-toggle").click();
   await intake.locator('.nav [data-view=agenda]').click();
   await intake.locator("[data-new-appointment]").click();
   await intake.locator("#appointment-bike").selectOption("m1");
@@ -223,7 +225,7 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   assert.equal(linked.estado,"Esperando aprobación");
   assert.equal(records.cotizaciones.find(q=>q.id===linked.cotizacionId).ordenId,linked.id);
   const mobileNav=async view=>{
-    await intake.locator("#mobile-more").click();
+    await intake.locator("#menu-toggle").click();
     await intake.locator('.nav [data-view='+view+']').click();
   };
   const stateOf=async()=> (await snapshot(intake)).ordenes.find(row=>row.id===newOrder.id);

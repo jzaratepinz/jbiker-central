@@ -3,7 +3,7 @@
 ## Interfaz y operación
 
 - Resumen operativo: órdenes activas, motos listas, citas y cartera. Las métricas llevan al módulo; «Listas para entrega» abre Órdenes con ese filtro.
-- En pantallas pequeñas: accesos inferiores a Resumen, Órdenes, recepción y menú. El menú conserva todos los módulos disponibles y Cerrar sesión. No hay botón de instalación en escritorio ni en móvil; la caché de la app se conserva.
+- En pantallas pequeñas: accesos inferiores a Resumen, Órdenes y Recibir. El menú se abre solo desde los tres puntos de arriba y conserva todos los módulos disponibles y Cerrar sesión. No hay botón de instalación en escritorio ni en móvil; la caché de la app se conserva.
 - Perfil: pestañas y secciones en el flujo normal de desplazamiento, sin superposición; Escape y navegación por teclado cierran o conservan el foco dentro del diálogo según corresponda.
 - Repuestos: edición preserva ID y stock. Los ajustes de inventario permiten entradas/salidas con motivo y no dejan existencias negativas. Las eliminaciones de registros relacionados se bloquean para preservar el historial.
 - Agenda: reprogramar e impedir la misma hora para una moto o mecánico; recepción toma la cita por ID y registra ambos cambios juntos. Es una validación de misma hora, no de intervalos con duración.

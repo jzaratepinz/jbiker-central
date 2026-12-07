@@ -8,7 +8,6 @@ const modalBackdrop = document.getElementById("bg");
 const menuButton = document.getElementById("menu-toggle");
 const sidebar = document.querySelector(".side");
 const navigation = document.querySelector(".nav");
-const mobileMore = document.getElementById("mobile-more");
 const workshopHeader = document.querySelector(".workshop-header");
 function updateMobileMenuPosition() {
   if (!workshopHeader || !sidebar.classList.contains("open")) return;
@@ -36,7 +35,6 @@ for (const state of dialogStates) {
 function closeSidebar() {
   sidebar.classList.remove("open");
   menuButton.setAttribute("aria-expanded", "false");
-  mobileMore?.setAttribute("aria-expanded", "false");
 }
 
 modalBackdrop.addEventListener("click", (event) => {
@@ -61,11 +59,9 @@ document.addEventListener("keydown", (event) => {
 function toggleSidebar() {
   const open = sidebar.classList.toggle("open");
   menuButton.setAttribute("aria-expanded", String(open));
-  mobileMore?.setAttribute("aria-expanded", String(open));
   if (open) { updateMobileMenuPosition(); focusable(sidebar)[0]?.focus({preventScroll:true}); }
 }
 menuButton.addEventListener("click", toggleSidebar);
-mobileMore?.addEventListener("click", toggleSidebar);
 
 navigation.addEventListener("click", (event) => {
   const action = event.target.closest("[data-mobile-action]");
@@ -93,7 +89,7 @@ document.getElementById("home-logo").addEventListener("click", () => {
 });
 
 document.addEventListener("click", (event) => {
-  if (!sidebar.contains(event.target) && !menuButton.contains(event.target) && !mobileMore?.contains(event.target)) {
+  if (!sidebar.contains(event.target) && !menuButton.contains(event.target)) {
     closeSidebar();
   }
 });
