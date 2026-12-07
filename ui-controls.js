@@ -8,11 +8,29 @@ const modalBackdrop = document.getElementById("bg");
 const menuButton = document.getElementById("menu-toggle");
 const sidebar = document.querySelector(".side");
 const navigation = document.querySelector(".nav");
+const mobileMore = document.getElementById("mobile-more");
+const profileOverlay = document.getElementById("profile-panel");
+const dialogStates = [
+  { overlay: modalBackdrop, opened: () => modalBackdrop.classList.contains("open"), close: () => closeModal() },
+  { overlay: profileOverlay, opened: () => !profileOverlay.hidden, close: () => { profileOverlay.hidden = true; } },
+];
+const focusable = overlay => [...overlay.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')].filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length && !el.closest("[inert]"));
+for (const state of dialogStates) {
+  new MutationObserver(() => {
+    const open = state.opened();
+    if (open && !state.active) {
+      state.opener = document.activeElement;
+      (focusable(state.overlay)[0] || state.overlay.querySelector('[role="dialog"]'))?.focus();
+    } else if (!open && state.active && state.opener?.isConnected) state.opener.focus();
+    state.active = open;
+  }).observe(state.overlay, { attributes: true, attributeFilter: ["class", "hidden"] });
+}
 
 /** Closes the mobile navigation and keeps the menu button state in sync. */
 function closeSidebar() {
   sidebar.classList.remove("open");
   menuButton.setAttribute("aria-expanded", "false");
+  mobileMore?.setAttribute("aria-expanded", "false");
 }
 
 modalBackdrop.addEventListener("click", (event) => {
@@ -20,18 +38,32 @@ modalBackdrop.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  const active = dialogStates.find(state => state.opened());
   if (event.key === "Escape") {
-    closeModal();
-    closeSidebar();
+    if (active && !active.overlay.inert) { event.preventDefault(); active.close(); }
+    else if (!active) closeSidebar();
+  }
+  if (event.key === "Tab" && active) {
+    const items = focusable(active.overlay), first = items[0], last = items.at(-1);
+    if (!first) { event.preventDefault(); return; }
+    if (!items.includes(document.activeElement) || (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+      event.preventDefault(); (event.shiftKey ? last : first).focus();
+    }
   }
 });
 
-menuButton.addEventListener("click", () => {
-  const isOpen = sidebar.classList.toggle("open");
-  menuButton.setAttribute("aria-expanded", String(isOpen));
-});
+function toggleSidebar() {
+  const open = sidebar.classList.toggle("open");
+  menuButton.setAttribute("aria-expanded", String(open));
+  mobileMore?.setAttribute("aria-expanded", String(open));
+  if (open) focusable(sidebar)[0]?.focus();
+}
+menuButton.addEventListener("click", toggleSidebar);
+mobileMore?.addEventListener("click", toggleSidebar);
 
 navigation.addEventListener("click", (event) => {
+  const action = event.target.closest("[data-mobile-action]");
+  if (action) { closeSidebar(); menuButton.focus(); document.getElementById(action.dataset.mobileAction)?.click(); return; }
   const button = event.target.closest("[data-view]");
   if (!button) return;
 
@@ -55,7 +87,7 @@ document.getElementById("home-logo").addEventListener("click", () => {
 });
 
 document.addEventListener("click", (event) => {
-  if (!sidebar.contains(event.target) && !menuButton.contains(event.target)) {
+  if (!sidebar.contains(event.target) && !menuButton.contains(event.target) && !mobileMore?.contains(event.target)) {
     closeSidebar();
   }
 });

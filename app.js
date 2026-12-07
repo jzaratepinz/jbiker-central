@@ -5,6 +5,16 @@
  */
 
 /** Demo records shown only when local storage has no snapshot. Neon replaces them after sign-in. */
+/** Colombian workshop calendar date; UTC remains the format for event timestamps. */
+const workshopCalendar = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit", day: "2-digit" });
+function businessDate(now = new Date(), days = 0) {
+  if (!Number.isFinite(now.getTime())) return "";
+  const parts = Object.fromEntries(workshopCalendar.formatToParts(now).map(({ type, value }) => [type, value]));
+  return new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day + days)).toISOString().slice(0, 10);
+}
+const canUseView = (view) => !window.JBIKER_PERMISSIONS || window.JBIKER_PERMISSIONS[view] === true;
+window.canUseView = canUseView;
+
 const initial = {
   motos: [
     { id: "m1", marca: "Yamaha", modelo: "FZ 2.0", placa: "KTM-42F", cliente: "Andrés Rojas", telefono: "300 555 0198", anio: 2022, estado: "En taller" },
@@ -18,9 +28,9 @@ const initial = {
     { id: "p4", nombre: "Aceite 10W-40 1L", ref: "MOT-1040-1", aplica: "Multimarca", stock: 3, precio: 42000 },
   ],
   cotizaciones: [
-    { id: "q1", num: "JB-001", cliente: "Andrés Rojas", moto: "m1", fecha: new Date().toISOString().slice(0, 10), detalle: "Cambio de aceite y revisión general", total: 125000, estado: "Pendiente" },
-    { id: "q2", num: "JB-002", cliente: "Laura Méndez", moto: "m2", fecha: new Date(Date.now() - 172800000).toISOString().slice(0, 10), detalle: "Kit de arrastre y mano de obra", total: 240000, estado: "Aprobada" },
-    { id: "q3", num: "JB-003", cliente: "Carlos Vega", moto: "m3", fecha: new Date(Date.now() - 345600000).toISOString().slice(0, 10), detalle: "Diagnóstico eléctrico", total: 40000, estado: "Pendiente" },
+    { id: "q1", num: "JB-001", cliente: "Andrés Rojas", moto: "m1", fecha: businessDate(), detalle: "Cambio de aceite y revisión general", total: 125000, estado: "Pendiente" },
+    { id: "q2", num: "JB-002", cliente: "Laura Méndez", moto: "m2", fecha: businessDate(new Date(), -2), detalle: "Kit de arrastre y mano de obra", total: 240000, estado: "Aprobada" },
+    { id: "q3", num: "JB-003", cliente: "Carlos Vega", moto: "m3", fecha: businessDate(new Date(), -4), detalle: "Diagnóstico eléctrico", total: 40000, estado: "Pendiente" },
   ],
 };
 
@@ -51,7 +61,7 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character
 /** Finds a motorcycle by its stable record ID. */
 const getMoto = (id) => data.motos.find((moto) => moto.id === id);
 /** Formats an ISO date for display without a timezone day shift. */
-const date = (value) => new Date(`${value}T12:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short" });
+const date = (value) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) : "—";
 /** Calculates a quote total including approved additional work. */
 const quoteTotal = (quote) => (Array.isArray(quote.lineas) ? quote.lineas.reduce((sum, line) => sum + Number(line.cantidad || 1) * Number(line.valor || 0), 0) : Number(quote.total) || 0) + (Array.isArray(quote.adicionales) ? quote.adicionales.reduce((sum, line) => sum + Number(line.cantidad || 1) * Number(line.valor || 0), 0) : 0);
 
@@ -65,17 +75,38 @@ function render() {
   document.getElementById("n-motos").textContent = data.motos.length;
   document.getElementById("n-pend").textContent = data.cotizaciones.filter((quote) => quote.estado === "Pendiente").length;
   document.getElementById("n-parts").textContent = data.partes.length;
-  const month = new Date().toISOString().slice(0, 7);
+  const month = businessDate().slice(0, 7);
   document.getElementById("n-total").textContent = cash(data.cotizaciones.filter((quote) => quote.fecha?.startsWith(month)).reduce((sum, quote) => sum + quoteTotal(quote), 0));
-  const localNow = new Date();
-  const localToday = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, "0")}-${String(localNow.getDate()).padStart(2, "0")}`;
+  const localToday = businessDate();
   document.getElementById("n-orders-open").textContent = (data.ordenes || []).filter((order) => order.estado !== "Entregada").length;
   document.getElementById("n-appointments-today").textContent = (data.citas || []).filter((appointment) => appointment.fecha === localToday && !["Atendida", "Cancelada"].includes(appointment.estado)).length;
+  renderWorkshopToday(localToday);
   document.getElementById("recent-bikes").innerHTML = data.motos.slice(-4).reverse().map((moto) => `<tr><td><b>${escapeHtml(moto.marca)} ${escapeHtml(moto.modelo)}</b></td><td>${escapeHtml(moto.placa)}</td><td>${escapeHtml(moto.cliente)}</td><td><span class="badge ${moto.estado === "En taller" ? "pending" : ""}">${escapeHtml(moto.estado)}</span></td></tr>`).join("") || '<tr><td colspan="4">Sin motos registradas.</td></tr>';
   document.getElementById("recent-quotes").innerHTML = data.cotizaciones.slice(-4).reverse().map((quote) => `<tr><td>${escapeHtml(quote.num)}</td><td>${escapeHtml(quote.cliente)}</td><td>${escapeHtml(getMoto(quote.moto)?.modelo || "—")}</td><td>${date(quote.fecha)}</td><td><b>${cash(quoteTotal(quote))}</b></td><td>${escapeHtml(quote.estado)}</td></tr>`).join("") || '<tr><td colspan="6">Sin cotizaciones.</td></tr>';
   const lowStock = data.partes.filter((part) => Number(part.stock) <= LOW_STOCK_THRESHOLD);
   document.getElementById("low-stock").innerHTML = lowStock.map((part) => `<div class="list-item"><span>${escapeHtml(part.nombre)}<small class="part-reference">${escapeHtml(part.ref)}</small></span><span class="badge ${part.stock <= 2 ? "low" : "pending"}">${part.stock} un.</span></div>`).join("") || '<div class="list-item">Inventario al día.</div>';
   renderTables();
+}
+
+/** Derives action-oriented workshop metrics from open orders and actual payment records. */
+function renderWorkshopToday(today) {
+  document.querySelectorAll("[data-requires-view]").forEach((item) => { item.hidden = !canUseView(item.dataset.requiresView); });
+  const orders = data.ordenes || [];
+  const ready = orders.filter((order) => order.estado === "Lista para entregar");
+  const getBalance = (order) => {
+    const quote = data.cotizaciones.find((q) => q.id === order.cotizacionId || q.ordenId === order.id);
+    const charged = quote ? quoteTotal(quote) : Number(order.total || 0);
+    const paid = (order.pagos || []).reduce((sum, p) => sum + (Number(p.valor) || 0), 0);
+    return Math.max(0, charged - paid);
+  };
+  const appointments = (data.citas || []).filter((item) => item.fecha === today && !["Atendida", "Cancelada"].includes(item.estado)).sort((a, b) => String(a.hora || "").localeCompare(b.hora || ""));
+  document.getElementById("n-ready").textContent = ready.length;
+  document.getElementById("n-receivable").textContent = cash(orders.reduce((total, order) => total + getBalance(order), 0));
+  const rows = [
+    ...(canUseView("agenda") ? appointments.map((a) => ({ title: a.motivo || "Cita de taller", detail: a.cliente, badge: a.hora || "Hoy" })) : []),
+    ...(canUseView("ordenes") ? ready.map((o) => ({ title: `${o.num || "Orden"} · Lista para entrega`, detail: getMoto(o.motoId)?.placa || o.cliente, badge: getBalance(o) > 0 ? "Saldo pendiente" : "Lista" })) : []),
+  ].slice(0, 5);
+  document.getElementById("today-priorities").innerHTML = rows.map((r) => `<div class="list-item"><span><b>${escapeHtml(r.title)}</b><small class="part-reference">${escapeHtml(r.detail)}</small></span><span class="badge pending">${escapeHtml(r.badge)}</span></div>`).join("") || '<div class="list-item">No hay citas ni motos listas en tus secciones.</div>';
 }
 
 /** Renders motorcycles, parts, and quote cards using the current search and filter values. */
@@ -85,7 +116,7 @@ function renderTables() {
 
   const partSearch = (document.getElementById("find-part")?.value || "").toLowerCase();
   const partFilter = document.getElementById("filter-stock")?.value || "all";
-  document.getElementById("parts").innerHTML = data.partes.filter((part) => [part.nombre, part.ref, part.aplica].join(" ").toLowerCase().includes(partSearch) && (partFilter === "all" || Number(part.stock) <= LOW_STOCK_THRESHOLD)).map((part) => `<tr><td>${escapeHtml(part.nombre)}<div><button class="text-button" data-edit-part="${escapeHtml(part.id)}">Editar</button></div></td><td>${escapeHtml(part.ref)}</td><td>${escapeHtml(part.aplica)}</td><td><span class="badge ${part.stock <= 2 ? "low" : part.stock <= LOW_STOCK_THRESHOLD ? "pending" : ""}">${part.stock} un.</span></td><td>${cash(part.precio)}</td><td><button class="text-button" data-addstock="${escapeHtml(part.id)}">＋ Stock</button> <button class="text-button" data-del="partes" data-id="${escapeHtml(part.id)}">Eliminar</button></td></tr>`).join("") || '<tr><td colspan="6">No hay coincidencias.</td></tr>';
+  document.getElementById("parts").innerHTML = data.partes.filter((part) => [part.nombre, part.ref, part.aplica].join(" ").toLowerCase().includes(partSearch) && (partFilter === "all" || Number(part.stock) <= LOW_STOCK_THRESHOLD)).map((part) => `<tr><td>${escapeHtml(part.nombre)}<div><button class="text-button" data-edit-part="${escapeHtml(part.id)}">Editar</button></div></td><td>${escapeHtml(part.ref)}</td><td>${escapeHtml(part.aplica)}</td><td><span class="badge ${part.stock <= 2 ? "low" : part.stock <= LOW_STOCK_THRESHOLD ? "pending" : ""}">${part.stock} un.</span></td><td>${cash(part.precio)}</td><td><button class="text-button" data-addstock="${escapeHtml(part.id)}">Ajustar stock</button> <button class="text-button" data-del="partes" data-id="${escapeHtml(part.id)}">Eliminar</button></td></tr>`).join("") || '<tr><td colspan="6">No hay coincidencias.</td></tr>';
 
   const quoteSearch = (document.getElementById("find-quote")?.value || "").toLowerCase();
   const quoteFilter = document.getElementById("filter-quote")?.value || "all";
@@ -95,7 +126,7 @@ function renderTables() {
       ? '<span class="badge">Entregada desde la orden de trabajo</span>'
       : `<select aria-label="Estado ${escapeHtml(quote.num)}" data-status="${escapeHtml(quote.id)}"><option ${quote.estado === "Pendiente" ? "selected" : ""}>Pendiente</option><option ${quote.estado === "Aprobada" ? "selected" : ""}>Aprobada</option><option ${quote.estado === "Rechazada" ? "selected" : ""}>Rechazada</option></select>`;
     const additional = delivered ? "" : `<button class="text-button" data-extra="${escapeHtml(quote.id)}">＋ Agregar adicional</button>`;
-    return `<article class="card quote"><details class="quote-fold"><summary><div class="quote-summary-heading"><h3>${escapeHtml(quote.num)} · ${escapeHtml(quote.cliente)}</h3><span class="badge ${quote.estado === "Pendiente" ? "pending" : ""}">${escapeHtml(quote.estado)}</span></div><div class="quote-summary-meta"><small>${escapeHtml(getMoto(quote.moto)?.marca || "Moto")} ${escapeHtml(getMoto(quote.moto)?.modelo || "")} · ${date(quote.fecha)}</small><strong>${cash(quoteTotal(quote))}</strong></div><span class="quote-chevron" aria-hidden="true">⌄</span></summary><div class="quote-content"><p>${escapeHtml(quote.detalle || "Sin detalle registrado")}</p>${statusControl}<div class="quote-actions">${additional}<button class="text-button" data-print="${escapeHtml(quote.id)}">Ver cotización</button><button class="text-button" data-whatsapp="${escapeHtml(quote.id)}">Enviar PDF</button><button class="text-button" data-del="cotizaciones" data-id="${escapeHtml(quote.id)}">Eliminar</button></div></div></details></article>`;
+    return `<article class="card quote"><details class="quote-fold" data-quote-id="${escapeHtml(quote.id)}"><summary><div class="quote-summary-heading"><h3>${escapeHtml(quote.num)} · ${escapeHtml(quote.cliente)}</h3><span class="badge ${quote.estado === "Pendiente" ? "pending" : ""}">${escapeHtml(quote.estado)}</span></div><div class="quote-summary-meta"><small>${escapeHtml(getMoto(quote.moto)?.marca || "Moto")} ${escapeHtml(getMoto(quote.moto)?.modelo || "")} · ${date(quote.fecha)}</small><strong>${cash(quoteTotal(quote))}</strong></div><span class="quote-chevron" aria-hidden="true">⌄</span></summary><div class="quote-content"><p>${escapeHtml(quote.detalle || "Sin detalle registrado")}</p>${statusControl}<div class="quote-actions">${additional}<button class="text-button" data-print="${escapeHtml(quote.id)}">Ver cotización</button><button class="text-button" data-whatsapp="${escapeHtml(quote.id)}">Enviar PDF</button><button class="text-button" data-del="cotizaciones" data-id="${escapeHtml(quote.id)}">Eliminar</button></div></div></details></article>`;
   }).join("") || '<div class="card quote">No hay cotizaciones que coincidan.</div>';
 }
 
@@ -110,6 +141,10 @@ function go(view) {
   }
   document.querySelectorAll(".view").forEach((section) => section.classList.toggle("active", section.id === `v-${view}`));
   document.querySelectorAll(".nav button").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
+  document.querySelectorAll(".mobile-quick [data-goto]").forEach((button) => {
+    if (button.dataset.goto === view) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
   document.getElementById("crumb").textContent = labels[view];
 }
 window.go = go;
@@ -125,6 +160,7 @@ function openForm(type, recordId = "") {
   const config = type === "repuesto"
     ? { title: existing ? "Editar repuesto" : "Agregar repuesto", fields: [["nombre", "Nombre del repuesto", "text", "Filtro de aire"], ["ref", "Referencia", "text", "REF-001"], ["aplica", "Aplicación / modelo", "text", "Multimarca"], ...(existing ? [] : [["stock", "Unidades disponibles", "number", "0"]]), ["precio", "Precio de venta (COP)", "number", "0"]] }
     : { title: "Registrar moto", fields: [["cliente", "Propietario", "text", "Ej. Camila Pérez"], ["telefono", "Teléfono", "tel", "300 000 0000"], ["marca", "Marca", "text", "Yamaha"], ["modelo", "Modelo", "text", "FZ 2.0"], ["placa", "Placa", "text", "ABC-123"], ["anio", "Año", "number", "2024"], ["estado", "Estado", "select", ["Registrada", "En taller"]]] };
+  if (recordId && type === "repuesto" && !existing) { notify("El repuesto ya no está disponible."); return; }
   title.textContent = config.title;
   form.className = "form";
   form.innerHTML = config.fields.map(([name, label, typeName, placeholder]) => {
@@ -133,7 +169,7 @@ function openForm(type, recordId = "") {
       ? `<select id="field-${name}" name="${name}" required><option value="">Selecciona</option>${placeholder.map((option) => `<option ${option === value ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`
       : `<input id="field-${name}" name="${name}" type="${typeName}" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}" ${typeName === "number" ? "min=\"0\" step=\"1\"" : ""} required>`;
     return `<div class="field wide"><label for="field-${name}">${label} *</label>${control}</div>`;
-  }).join("") + `<div class="form-help wide">${existing ? "Las existencias se ajustan con el botón ＋ Stock para mantener el historial." : "Los campos con * son obligatorios."}</div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">${existing ? "Guardar cambios" : "Guardar"}</button></div>`;
+  }).join("") + `<div class="form-help wide">${existing ? "Las existencias se ajustan con el botón Ajustar stock para mantener el historial." : "Los campos con * son obligatorios."}</div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">${existing ? "Guardar cambios" : "Guardar"}</button></div>`;
   document.getElementById("bg").classList.add("open");
   document.getElementById("cancel").onclick = closeModal;
   form.onsubmit = (event) => {
@@ -163,15 +199,27 @@ document.addEventListener("click", (event) => {
   const view = target.closest("[data-view]");
   if (view && !view.closest(".nav")) go(view.dataset.view);
   const navigate = target.closest("[data-goto]");
-  if (navigate) go(navigate.dataset.goto);
+  if (navigate) {
+    if (navigate.hasAttribute("data-ready-orders") && canUseView("ordenes")) document.getElementById("order-status-filter").value = "Lista para entregar";
+    go(navigate.dataset.goto);
+  }
   const create = target.closest("[data-new]");
-  if (create) openForm(create.dataset.new);
+  if (create) {
+    const module = { moto: "motos", repuesto: "repuestos", cotizacion: "cotizaciones" }[create.dataset.new];
+    if (module && canUseView(module)) openForm(create.dataset.new);
+  }
   const editBike = target.closest("[data-edit-moto]");
   if (editBike) openForm("moto", editBike.dataset.editMoto);
   const editPart = target.closest("[data-edit-part]");
   if (editPart) openForm("repuesto", editPart.dataset.editPart);
   const remove = target.closest("[data-del]");
-  if (remove && confirm("¿Eliminar este registro?")) {
+  if (remove) {
+    const id = remove.dataset.id;
+    const linked = remove.dataset.del === "motos" && (data.ordenes.some((o) => o.motoId === id) || data.cotizaciones.some((q) => q.moto === id) || data.citas.some((c) => c.motoId === id))
+      || remove.dataset.del === "partes" && (data.compras.some((p) => p.parteId === id) || data.movimientosInventario.some((m) => m.parteId === id) || data.ordenes.some((o) => o.repuestosUsados?.some((p) => p.parteId === id)))
+      || remove.dataset.del === "cotizaciones" && (data.ordenes.some((o) => o.cotizacionId === id) || data.cotizaciones.some((q) => q.id === id && q.ordenId));
+    if (linked) { notify("No puedes eliminar un registro vinculado al historial del taller."); return; }
+    if (!confirm("¿Eliminar este registro?")) return;
     data[remove.dataset.del] = data[remove.dataset.del].filter((item) => item.id !== remove.dataset.id);
     save(); render();
   }
@@ -179,16 +227,18 @@ document.addEventListener("click", (event) => {
   if (addStock) {
     const part = data.partes.find((item) => item.id === addStock.dataset.addstock);
     if (!part) return;
-    const enteredQuantity = prompt(`Unidades para agregar a ${part.nombre}`, "1");
+    const enteredQuantity = prompt(`Ajuste de unidades para ${part.nombre} (ej.: 3 para sumar, -2 para restar)`, "1");
     if (enteredQuantity === null) return;
     const quantity = Number(enteredQuantity);
-    if (!Number.isInteger(quantity) || quantity <= 0) {
-      notify("Ingresa una cantidad entera mayor que cero.");
+    if (!Number.isSafeInteger(quantity) || quantity === 0 || !Number.isSafeInteger(Number(part.stock) + quantity) || Number(part.stock) + quantity < 0) {
+      notify("Ingresa un ajuste entero que no deje el inventario negativo.");
       return;
     }
+    const reason = prompt("Motivo del ajuste", "Recuento físico")?.trim();
+    if (!reason) return;
     part.stock = Number(part.stock) + quantity;
-    data.movimientosInventario.push({ id: crypto.randomUUID(), parteId: part.id, nombre: part.nombre, tipo: "Ajuste de stock", cantidad: quantity, fecha: new Date().toISOString(), detalle: "Ajuste manual de inventario" });
-    save(); render(); notify(`${quantity} unidades agregadas a ${part.nombre}.`);
+    data.movimientosInventario.push({ id: crypto.randomUUID(), parteId: part.id, nombre: part.nombre, tipo: quantity < 0 ? "Ajuste de salida" : "Ajuste de entrada", cantidad: Math.abs(quantity), fecha: new Date().toISOString(), detalle: reason.slice(0, 160) });
+    save(); render(); notify(`Existencias actualizadas: ${part.stock} unidades.`);
   }
 });
 
@@ -200,16 +250,17 @@ document.getElementById("quotes").addEventListener("change", (event) => {
   if (!select) return;
   const quote = data.cotizaciones.find((item) => item.id === select.dataset.status);
   if (!quote) return;
-  quote.estado = select.value; save(); render();
+  quote.estado = select.value; window.JBIKER_SYNC_ORDER_QUOTES?.(); save(); render();
 });
 
 /** Replaces local data only after the authenticated cloud adapter dispatches its snapshot. */
 window.addEventListener("jbiker:cloud-loaded", (event) => {
   data = event.detail;
-  localStorage.setItem("jbiker-central", JSON.stringify(data));
+  try { localStorage.setItem("jbiker-central", JSON.stringify(data)); }
+  catch { window.notify?.("Los datos se cargaron, pero no hay espacio para mantener una copia en el navegador."); }
   render(); go("inicio");
 });
 
 /** Displays the current local date in the application header. */
-document.getElementById("date").textContent = new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+document.getElementById("date").textContent = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", weekday: "long", day: "numeric", month: "long" }).format(new Date());
 render();

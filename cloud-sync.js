@@ -41,7 +41,27 @@ let workspaceUserId = null;
 let authMode = "signin";
 let cloudReady = false;
 let saveTimer = 0;
-let writeQueue = Promise.resolve();
+let workspaceRevision = "";
+let pendingSnapshot = null;
+let syncInFlight = null;
+let syncConflict = false;
+let exclusiveSync = false;
+let retryDelay = 2000;
+const activeDraftKey = () => currentUser?.id && workspaceUserId ? `jbiker:pending:v1:${workspaceUserId}:${currentUser.id}` : "";
+function persistPending() {
+  const key = activeDraftKey();
+  if (!key) return;
+  try {
+    if (pendingSnapshot) sessionStorage.setItem(key, JSON.stringify({ revision: workspaceRevision, payload: pendingSnapshot }));
+    else sessionStorage.removeItem(key);
+  } catch { /* Draft still exists in the open tab. */ }
+}
+function readPending() {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(activeDraftKey()) || "null");
+    return draft && typeof draft.revision === "string" && draft.payload && typeof draft.payload === "object" && !Array.isArray(draft.payload) ? draft : null;
+  } catch { return null; }
+}
 let profileImage = "";
 let isPrincipalAdmin = false;
 let editingAdminProfile = null;
@@ -145,6 +165,12 @@ function showApp(user) {
 }
 
 function showGate() {
+  stopSyncTimer();
+  pendingSnapshot = null;
+  workspaceRevision = "";
+  workspaceUserId = null;
+  syncConflict = false;
+  retryDelay = 2000;
   currentUser = null;
   isPrincipalAdmin = false;
   cloudReady = false;
@@ -174,33 +200,90 @@ async function assertAdmin() {
   }
 }
 
-async function upsertSnapshot(payload) {
-  if (!client || !currentUser) throw new Error("Inicia sesión para guardar en Neon.");
-  const { error } = await client.from("app_state").upsert({
-    user_id: workspaceUserId,
-    payload,
-    updated_at: new Date().toISOString(),
-  }, { onConflict: "user_id" });
-  if (error) throw error;
-  setCloudStatus("Sincronizado", "ready");
+/** Advances the version only if the workshop still has the version we loaded. */
+async function writeSnapshot(payload, { initialize = false } = {}) {
+  if (!client || !currentUser || !workspaceUserId) throw new Error("Inicia sesión para guardar en Neon.");
+  const base = workspaceRevision;
+  const last = Date.parse(base);
+  if (!initialize && !Number.isFinite(last)) throw new Error("No se pudo comprobar la revisión del taller.");
+  const updated_at = new Date(Math.max(Date.now(), Number.isFinite(last) ? last + 1 : 0)).toISOString();
+  const table = client.from("app_state");
+  const query = initialize
+    ? table.insert({ user_id: workspaceUserId, payload, updated_at })
+    : table.update({ payload, updated_at }).eq("user_id", workspaceUserId).eq("updated_at", base);
+  const { data: rows, error } = await query.select("updated_at");
+  if (error) throw new Error(error.message || "No se pudo guardar en Neon.");
+  if (!Array.isArray(rows) || rows.length !== 1 || !rows[0]?.updated_at) {
+    if (Array.isArray(rows) && rows.length === 0 && !initialize) {
+      syncConflict = true;
+      throw new Error("Los datos en la nube cambiaron. Descarga una copia antes de reconciliar los cambios.");
+    }
+    throw new Error("Neon no confirmó el guardado.");
+  }
+  workspaceRevision = rows[0].updated_at;
 }
-
-function queueSnapshot(payload) {
-  writeQueue = writeQueue.then(() => upsertSnapshot(payload)).catch((error) => {
-    console.error("Neon sync failed", error);
-    setCloudStatus("Pendiente: se conserva una copia local", "error");
-  });
-  return writeQueue;
+function stopSyncTimer() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = 0;
+}
+function scheduleSnapshot(delay = 500) {
+  stopSyncTimer();
+  if (!pendingSnapshot || syncConflict || exclusiveSync || navigator.onLine === false) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = 0;
+    flushSnapshots().catch(() => {});
+  }, delay);
+}
+function flushSnapshots() {
+  if (syncInFlight) return syncInFlight;
+  if (syncConflict) return Promise.reject(new Error("Hay cambios en la nube que deben revisarse. Tu copia pendiente no se sobrescribió."));
+  syncInFlight = (async () => {
+    try {
+      while (pendingSnapshot) {
+        const snapshot = pendingSnapshot;
+        await writeSnapshot(snapshot);
+        if (pendingSnapshot === snapshot) pendingSnapshot = null;
+        persistPending();
+      }
+      retryDelay = 2000;
+      setCloudStatus("Sincronizado", "ready");
+    } catch (error) {
+      if (syncConflict) {
+        setCloudStatus("Conflicto: conserva tu copia", "error");
+        window.notify?.(error.message);
+      } else {
+        setCloudStatus("Pendiente de sincronizar", "error");
+        scheduleSnapshot(retryDelay);
+        retryDelay = Math.min(30000, retryDelay * 2);
+      }
+      throw error;
+    }
+  })().finally(() => { syncInFlight = null; });
+  return syncInFlight;
 }
 
 async function loadUserData(user) {
   const { data, error } = await client
     .from("app_state")
-    .select("payload")
+    .select("payload,updated_at")
     .eq("user_id", workspaceUserId)
     .limit(1);
   if (error) throw error;
+  const draft = readPending();
+  if (draft) {
+    pendingSnapshot = normalizeData(draft.payload);
+    workspaceRevision = draft.revision;
+    syncConflict = !data?.length || data[0].updated_at !== draft.revision;
+    publishData(JSON.parse(JSON.stringify(pendingSnapshot)));
+    cloudReady = true;
+    showApp(user);
+    setCloudStatus(syncConflict ? "Conflicto: conserva tu copia" : "Pendiente de sincronizar", syncConflict ? "error" : "pending");
+    if (syncConflict) window.notify?.("Tu copia pendiente se conservó. Exporta un respaldo antes de reconciliar el conflicto.");
+    else scheduleSnapshot(0);
+    return;
+  }
   if (data?.length) {
+    workspaceRevision = data[0].updated_at;
     publishData(data[0].payload);
     cloudReady = true;
     showApp(user);
@@ -219,7 +302,7 @@ async function loadUserData(user) {
       return;
     }
     const localData = normalizeData(JSON.parse(localText));
-    await upsertSnapshot(localData);
+    await writeSnapshot(localData, { initialize: true });
     publishData(localData);
     cloudReady = true;
     showApp(user);
@@ -227,7 +310,7 @@ async function loadUserData(user) {
   }
 
   const fresh = emptyData();
-  await upsertSnapshot(fresh);
+  await writeSnapshot(fresh, { initialize: true });
   publishData(fresh);
   cloudReady = true;
   showApp(user);
@@ -778,20 +861,83 @@ adminForm.addEventListener("submit", async (event) => {
   }
 });
 
+function lockSyncUI(lock) {
+  shell.inert = lock;
+  profilePanel.inert = lock;
+  const dialog = document.getElementById("bg");
+  if (dialog) dialog.inert = lock;
+  signoutButton.disabled = lock;
+}
 signoutButton.addEventListener("click", async () => {
-  if (saveTimer) clearTimeout(saveTimer);
-  await writeQueue;
-  await client?.auth.signOut();
-  showGate();
+  if (exclusiveSync) return;
+  exclusiveSync = true;
+  lockSyncUI(true);
+  stopSyncTimer();
+  try {
+    if (pendingSnapshot && !syncConflict) await flushSnapshots();
+    if (pendingSnapshot) {
+      const draft = readPending();
+      if (!draft || draft.revision !== workspaceRevision || JSON.stringify(draft.payload) !== JSON.stringify(pendingSnapshot)) {
+        throw new Error("Tus cambios siguen pendientes. Conserva esta pestaña abierta y descarga una copia antes de salir.");
+      }
+      if (!window.confirm("Hay cambios sin sincronizar. ¿Cerrar sesión conservando el borrador solo en esta pestaña? No cierres la pestaña hasta recuperar o descargar tus cambios.")) return;
+    }
+    const result = await client?.auth.signOut();
+    if (result?.error) throw result.error;
+    showGate();
+  } catch (error) {
+    window.notify?.(error.message || "No se pudo cerrar sesión sin perder cambios pendientes.");
+  } finally {
+    exclusiveSync = false;
+    lockSyncUI(false);
+    if (pendingSnapshot) scheduleSnapshot(retryDelay);
+  }
 });
-
 window.addEventListener("jbiker:data-changed", (event) => {
   if (!cloudReady || !currentUser) return;
-  setCloudStatus("Sincronizando…", "pending");
-  if (saveTimer) clearTimeout(saveTimer);
-  const snapshot = JSON.parse(JSON.stringify(event.detail));
-  saveTimer = setTimeout(() => queueSnapshot(snapshot), 500);
+  pendingSnapshot = JSON.parse(JSON.stringify(event.detail));
+  persistPending();
+  if (syncConflict) return;
+  setCloudStatus(navigator.onLine === false ? "Sin conexión · cambios pendientes" : "Sincronizando…", "pending");
+  scheduleSnapshot();
 });
+window.addEventListener("online", () => scheduleSnapshot(0));
+window.addEventListener("offline", () => {
+  stopSyncTimer();
+  if (cloudReady && !syncConflict) setCloudStatus(pendingSnapshot ? "Sin conexión · cambios pendientes" : "Sin conexión", "pending");
+});
+window.addEventListener("beforeunload", (event) => {
+  if (pendingSnapshot) { event.preventDefault(); event.returnValue = true; }
+});
+window.JBIKER_BACKUP_RESTORE_SUPPORTED = () => Boolean(cloudReady && currentUser && isPrincipalAdmin && !syncConflict && !exclusiveSync && workspaceRevision && navigator.onLine !== false);
+window.JBIKER_RESTORE_SNAPSHOT = async (snapshot) => {
+  if (!window.JBIKER_BACKUP_RESTORE_SUPPORTED()) throw new Error("La restauración requiere conexión y sesión principal sin conflictos.");
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("La copia no es válida.");
+  const account = currentUser.id, workspace = workspaceUserId;
+  const restored = JSON.parse(JSON.stringify(snapshot));
+  exclusiveSync = true;
+  lockSyncUI(true);
+  stopSyncTimer();
+  try {
+    await flushSnapshots();
+    if (currentUser?.id !== account || workspaceUserId !== workspace || pendingSnapshot) throw new Error("Hubo cambios de sesión o datos. Revisa y vuelve a intentarlo.");
+    await writeSnapshot(restored);
+    if (pendingSnapshot) {
+      syncConflict = true;
+      setCloudStatus("Restaurado; conserva los cambios locales", "error");
+      throw new Error("Se restauró la nube, pero llegaron cambios locales durante la restauración. Exporta una copia antes de recargar.");
+    }
+    publishData(restored);
+    setCloudStatus("Sincronizado", "ready");
+  } catch (error) {
+    if (syncConflict) setCloudStatus("Conflicto: revisa la versión de la nube", "error");
+    throw error;
+  } finally {
+    exclusiveSync = false;
+    lockSyncUI(false);
+    if (pendingSnapshot) scheduleSnapshot(retryDelay);
+  }
+};
 
 if (!createClient) {
   status("No se pudo cargar el servicio de inicio de sesión. Revisa la conexión a internet.", true);

@@ -24,7 +24,7 @@
   const esc = escapeHtml;
   const $ = (selector, parent = document) => parent.querySelector(selector);
   const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => businessDate();
   /** Normalizes a Colombian mobile number and opens a prefilled WhatsApp message. */
   function openWhatsApp(phone, message) {
     const digits = String(phone || "").replace(/\D/g, "");
@@ -59,19 +59,17 @@
   }
 
   /** Formats a local date for input defaults without UTC day shifts. */
-  function dateAfter(days) {
-    const value = new Date();
-    value.setDate(value.getDate() + days);
-    return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
-  }
+  const dateAfter = (days) => businessDate(new Date(), days);
 
   /** Adds an appointment to the workshop calendar. */
-  function appointmentForm() {
+  function appointmentForm(id = "") {
+    const existing = id ? data.citas.find(item => item.id === id) : null;
+    if (id && (!existing || ["Atendida", "Cancelada"].includes(existing.estado))) return;
     const bikes = data.motos
       .map((bike) => `<option value="${esc(bike.id)}">${esc(bike.placa)} · ${esc(bike.marca)} ${esc(bike.modelo)}</option>`)
       .join("");
     showForm(
-      "Agendar cita",
+      existing ? "Reprogramar cita" : "Agendar cita",
       `<div class="field"><label for="appointment-date">Fecha *</label><input id="appointment-date" name="fecha" type="date" value="${today()}" required></div>
        <div class="field"><label for="appointment-time">Hora *</label><input id="appointment-time" name="hora" type="time" value="09:00" required></div>
        <div class="field wide"><label for="appointment-bike">Moto registrada (opcional)</label><select id="appointment-bike" name="motoId"><option value="">Sin seleccionar</option>${bikes}</select></div>
@@ -81,17 +79,23 @@
        <div class="field wide"><label for="appointment-tech">Mecánico asignado</label><input id="appointment-tech" name="tecnico" maxlength="80"></div>`,
       (formData) => {
         const appointment = Object.fromEntries(formData);
-        appointment.id = crypto.randomUUID();
-        appointment.estado = "Programada";
-        appointment.creada = new Date().toISOString();
-        data.citas.push(appointment);
+        const sameSlot = data.citas.some(item => item.id !== existing?.id && !["Atendida", "Cancelada"].includes(item.estado)
+          && item.fecha === appointment.fecha && item.hora === appointment.hora
+          && (appointment.motoId && item.motoId === appointment.motoId || appointment.tecnico.trim() && (item.tecnico || "").trim().toLowerCase() === appointment.tecnico.trim().toLowerCase()));
+        if (sameSlot) { notify("Ya hay una cita a esa hora para esa moto o mecánico."); return; }
+        if (existing) Object.assign(existing, appointment);
+        else data.citas.push({ ...appointment, id: crypto.randomUUID(), estado: "Programada", creada: new Date().toISOString() });
         save();
         closeModal();
-        renderOperations();
-        notify("Cita agendada.");
+        render();
+        notify(existing ? "Cita actualizada." : "Cita agendada.");
       },
     );
 
+    if (existing) {
+      const form = $("#form");
+      for (const name of ["fecha", "hora", "motoId", "cliente", "telefono", "motivo", "tecnico"]) form.elements[name].value = existing[name] || "";
+    }
     $("#appointment-bike").onchange = (event) => {
       const bike = getMoto(event.target.value);
       if (!bike) return;
@@ -172,56 +176,126 @@
     data.movimientosInventario.push({ id: crypto.randomUUID(), parteId: part.id, nombre: part.nombre, tipo: "Compra", cantidad: quantity, fecha: purchase.recibido, detalle: purchase.proveedor ? `Proveedor: ${purchase.proveedor}` : "Compra recibida" });
   }
 
-  /** Displays local export/import tools for a portable backup of all records. */
-  function backupForm() {
-    showForm(
-      "Respaldo de datos",
-      `<div class="field wide"><p>La copia incluye motos, órdenes, cotizaciones, repuestos, citas, gastos y movimientos guardados en este navegador. Guarda el archivo en un lugar seguro.</p></div>
-       <div class="field wide"><button type="button" class="btn light" id="export-backup">Descargar copia JSON</button></div>
-       <div class="field wide"><label for="import-backup">Restaurar copia JSON</label><input id="import-backup" type="file" accept="application/json,.json"><small>La restauración reemplaza los datos actuales de este navegador. Exporta una copia antes de continuar.</small></div>`,
-      () => {},
-    );
-    $("#form .actions .btn:not(.light)")?.remove();
-    $("#export-backup").onclick = exportBackup;
-    $("#import-backup").onchange = importBackup;
-  }
+  const BACKUP_FORMAT = "jbiker-central-backup";
+  const BACKUP_VERSION = 1;
+  const BACKUP_LISTS = {
+    motos: "Motos", partes: "Repuestos", cotizaciones: "Cotizaciones", ordenes: "Órdenes",
+    citas: "Citas", gastos: "Gastos", compras: "Compras", movimientosInventario: "Movimientos de inventario", serviciosFrecuentes: "Plantillas",
+  };
+  const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const isId = value => typeof value === "string" && value.trim() && value.length <= 200;
+  const isDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+  const isInstant = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value) && isDate(value.slice(0, 10)) && Number.isFinite(Date.parse(value));
+  const optionalInstant = value => value === undefined || value === "" || isInstant(value);
+  const optionalObjects = value => value === undefined || Array.isArray(value) && value.every(isRecord);
+  const isImage = value => typeof value === "string" && /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/]+={0,2}$/i.test(value);
 
-  /** Downloads the complete local dataset as a dated JSON file. */
-  function exportBackup() {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `jbiker-respaldo-${today()}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    notify("Copia descargada.");
-  }
-
-  /** Validates a selected backup before replacing the current local dataset. */
-  async function importBackup(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    try {
-      const imported = JSON.parse(await file.text());
-      const required = ["motos", "partes", "cotizaciones"];
-      if (!required.every((key) => Array.isArray(imported[key]))) {
-        throw new Error("El archivo no parece una copia de JBiker.");
+  /** Validates full copies before anyone can apply them. No writes occur in preview. */
+  function validateBackup(document) {
+    if (!isRecord(document)) throw new Error("El archivo no es una copia de JBiker.");
+    const legacy = !Object.hasOwn(document, "format") && !Object.hasOwn(document, "schemaVersion");
+    if (!legacy && (document.format !== BACKUP_FORMAT || document.schemaVersion !== BACKUP_VERSION)) throw new Error("La versión de esta copia no es compatible.");
+    const source = legacy ? document : document.data;
+    if (!isRecord(source)) throw new Error("La copia no contiene los datos del taller.");
+    const snapshot = {}, ids = {};
+    for (const [key, label] of Object.entries(BACKUP_LISTS)) {
+      if (!Object.hasOwn(source, key) || !Array.isArray(source[key])) throw new Error(`Copia incompleta: falta la lista «${label}».`);
+      ids[key] = new Set();
+      for (const row of source[key]) {
+        if (!isRecord(row)) throw new Error(`Hay registros inválidos en «${label}».`);
+        if (key === "serviciosFrecuentes") {
+         if (typeof row.nombre !== "string" || !Array.isArray(row.conceptos) || !row.conceptos.every(isRecord)) throw new Error("Hay una plantilla inválida.");
+        } else {
+         if (!isId(row.id) || ids[key].has(row.id)) throw new Error(`Hay identificadores inválidos o repetidos en «${label}».`);
+         ids[key].add(row.id);
+        }
       }
-      if (!confirm("La copia reemplazará todos los datos actuales de este navegador. ¿Continuar?")) return;
-      for (const key of ["motos", "partes", "cotizaciones", "ordenes", "citas", "gastos", "compras", "movimientosInventario"]) {
-        data[key] = Array.isArray(imported[key]) ? imported[key] : [];
-      }
-      save();
-      closeModal();
-      render();
-      renderOperations();
-      notify("Copia restaurada en este navegador.");
-    } catch (error) {
-      notify(error.message || "No se pudo leer la copia.");
-    } finally {
-      event.target.value = "";
+      snapshot[key] = source[key];
     }
+    const check = (key, validator) => {
+      if (!snapshot[key].every(validator)) throw new Error(`Hay campos inválidos en «${BACKUP_LISTS[key]}».`);
+    };
+    check("cotizaciones", q => isDate(q.fecha) && typeof q.num === "string" && optionalObjects(q.lineas) && optionalObjects(q.adicionales));
+    check("ordenes", o => isInstant(o.recibido) && optionalInstant(o.entregada) && optionalInstant(o.trabajoIniciado) && typeof o.estado === "string" && typeof o.num === "string" && optionalObjects(o.pagos) && (o.pagos || []).every(p => isInstant(p.fecha) && Number.isFinite(Number(p.valor))) && optionalObjects(o.repuestosUsados) && optionalObjects(o.historialEstados) && (o.checklist === undefined || Array.isArray(o.checklist) && o.checklist.every(x => typeof x === "string")) && (o.fotos === undefined || Array.isArray(o.fotos) && o.fotos.every(isImage)) && (!o.firmaRecepcion || isImage(o.firmaRecepcion)));
+    check("citas", c => isDate(c.fecha) && typeof c.hora === "string" && typeof c.cliente === "string");
+    check("gastos", g => isDate(g.fecha));
+    check("compras", c => isDate(c.fecha) && optionalInstant(c.recibido));
+    check("movimientosInventario", m => isInstant(m.fecha));
+    let links = 0;
+    for (const [key, field, target] of [["cotizaciones","moto","motos"],["cotizaciones","ordenId","ordenes"],["ordenes","motoId","motos"],["ordenes","cotizacionId","cotizaciones"],["ordenes","citaId","citas"],["citas","motoId","motos"],["compras","parteId","partes"],["movimientosInventario","parteId","partes"]]) {
+      for (const row of snapshot[key]) {
+        if (!row[field]) continue;
+        if (!isId(row[field])) throw new Error("La copia contiene un vínculo inválido.");
+        if (!ids[target].has(row[field])) links++;
+      }
+    }
+    return { snapshot, legacy, links };
+  }
+  const backupText = () => JSON.stringify(Object.fromEntries(Object.keys(BACKUP_LISTS).map(key => [key, data[key]])));
+  const canRestore = () => window.JBIKER_BACKUP_RESTORE_SUPPORTED?.() === true && typeof window.JBIKER_RESTORE_SNAPSHOT === "function";
+  function exportBackup(text = backupText()) {
+    const copy = { format: BACKUP_FORMAT, schemaVersion: BACKUP_VERSION, exportedAt: new Date().toISOString(), data: JSON.parse(text) };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(copy)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url; link.download = `jbiker-respaldo-${today()}.json`;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  function backupForm() {
+    let candidate = null, copied = null, selection = 0, busy = false;
+    showForm("Respaldo de datos", `<div class="field wide"><p>El JSON incluye los datos y plantillas que ves en este dispositivo. Contiene información del taller y sus clientes.</p><button type="button" class="btn light" id="export-backup">Descargar copia actual</button></div><div class="field wide"><label for="import-backup">Elegir JSON para revisar</label><input id="import-backup" type="file" accept=".json,application/json"><small>La vista previa no cambia datos. Restaurar reemplaza los datos compartidos de todos los dispositivos y requiere al administrador principal.</small></div><div class="wide" id="backup-preview" hidden></div><p class="wide" id="backup-status" role="status"></p>`, async () => {
+      if (!candidate || busy) return;
+      if (!canRestore()) { status.textContent = "Se requiere cuenta principal, conexión y sincronización sin conflictos."; return; }
+      if (copied !== backupText()) { status.textContent = "Descarga una copia actual antes de restaurar."; download.focus(); return; }
+      if (!confirm("¿Guardaste la copia actual y confirmas reemplazar los datos compartidos de todo el taller?" + (candidate.links ? " La copia contiene vínculos sin registro." : ""))) return;
+      busy = true; submit.disabled = input.disabled = download.disabled = true;
+      status.textContent = "Confirmando restauración en la nube…";
+      try {
+        await window.JBIKER_RESTORE_SNAPSHOT(candidate.snapshot);
+        if (input.isConnected) closeModal();
+        notify("Copia restaurada y sincronizada para el taller.");
+      } catch (error) {
+        status.textContent = error.message || "No se pudo confirmar la restauración.";
+      } finally {
+        busy = false; submit.disabled = !candidate; input.disabled = download.disabled = false;
+      }
+    });
+    const input = $("#import-backup"), submit = $("#form .actions .btn:not(.light)"), download = $("#export-backup"), preview = $("#backup-preview"), status = $("#backup-status");
+    submit.textContent = "Restaurar datos compartidos";
+    submit.disabled = true;
+    download.onclick = () => {
+      try { const text = backupText(); exportBackup(text); copied = text; status.textContent = "Se inició la descarga. Guarda la copia en un lugar seguro."; }
+      catch { status.textContent = "No se pudo descargar la copia. No continúes con la restauración."; }
+    };
+    input.onchange = async () => {
+      const request = ++selection, file = input.files?.[0];
+      candidate = null; submit.disabled = true; preview.hidden = true; preview.replaceChildren();
+      if (!file) { status.textContent = ""; return; }
+      status.textContent = "Validando la copia…";
+      try {
+        if (!file.size || file.size > 20 * 1024 * 1024) throw new Error("Selecciona un archivo JSON de máximo 20 MB.");
+        const text = await file.text();
+        if (request !== selection || !input.isConnected) return;
+        let payload; try { payload = JSON.parse(text); } catch { throw new Error("El archivo no se pudo leer como JSON."); }
+        candidate = validateBackup(payload);
+        const list = document.createElement("ul");
+        for (const [key, label] of Object.entries(BACKUP_LISTS)) {
+         const item = document.createElement("li"); item.textContent = `${label}: ${candidate.snapshot[key].length}`; list.append(item);
+        }
+        const heading = document.createElement("strong"); heading.textContent = "Vista previa";
+        preview.append(heading, list);
+        if (candidate.legacy || candidate.links) {
+         const warning = document.createElement("p");
+         warning.textContent = [candidate.legacy ? "Copia completa en formato anterior." : "", candidate.links ? `Vínculos sin registro: ${candidate.links}. Se preservarán tal como están.` : ""].filter(Boolean).join(" ");
+         preview.append(warning);
+        }
+        preview.hidden = false; submit.disabled = !canRestore();
+        status.textContent = canRestore() ? "Descarga una copia de los datos actuales antes de restaurar." : "Esta sesión no puede restaurar datos compartidos.";
+      } catch (error) {
+        if (request === selection && input.isConnected) status.textContent = error.message;
+      }
+    };
   }
 
   /** Builds an agenda sorted by date/time with simple status controls. */
@@ -234,7 +308,7 @@
     host.innerHTML = records.length
       ? records.map((appointment) => {
           const bike = getMoto(appointment.motoId);
-          return `<article class="card ops-card"><div class="ops-card-head"><div><b>${esc(appointment.fecha)} · ${esc(appointment.hora)}</b><h3>${esc(appointment.cliente)}</h3><small>${bike ? `${esc(bike.placa)} · ` : ""}${esc(appointment.motivo)}</small></div><span class="badge ${appointment.estado === "Programada" ? "pending" : ""}">${esc(appointment.estado)}</span></div><div class="ops-card-actions"><small>${esc(appointment.telefono || "Sin teléfono")}${appointment.tecnico ? ` · Mecánico: ${esc(appointment.tecnico)}` : ""}</small><select aria-label="Estado de cita" data-appointment-state="${esc(appointment.id)}"><option ${appointment.estado === "Programada" ? "selected" : ""}>Programada</option><option ${appointment.estado === "Confirmada" ? "selected" : ""}>Confirmada</option><option ${appointment.estado === "Atendida" ? "selected" : ""}>Atendida</option><option ${appointment.estado === "Cancelada" ? "selected" : ""}>Cancelada</option></select>${appointment.estado !== "Atendida" && appointment.estado !== "Cancelada" ? `<button class="btn light" data-remind-appointment="${esc(appointment.id)}">Recordar por WhatsApp</button><button class="btn light" data-receive-appointment="${esc(appointment.id)}">Recibir esta moto</button>` : ""}<button class="text-button" data-delete-appointment="${esc(appointment.id)}">Eliminar</button></div></article>`;
+          return `<article class="card ops-card"><div class="ops-card-head"><div><b>${esc(appointment.fecha)} · ${esc(appointment.hora)}</b><h3>${esc(appointment.cliente)}</h3><small>${bike ? `${esc(bike.placa)} · ` : ""}${esc(appointment.motivo)}</small></div><span class="badge ${appointment.estado === "Programada" ? "pending" : ""}">${esc(appointment.estado)}</span></div><div class="ops-card-actions"><small>${esc(appointment.telefono || "Sin teléfono")}${appointment.tecnico ? ` · Mecánico: ${esc(appointment.tecnico)}` : ""}</small><select aria-label="Estado de cita" data-appointment-state="${esc(appointment.id)}"><option ${appointment.estado === "Programada" ? "selected" : ""}>Programada</option><option ${appointment.estado === "Confirmada" ? "selected" : ""}>Confirmada</option><option ${appointment.estado === "Atendida" ? "selected" : ""}>Atendida</option><option ${appointment.estado === "Cancelada" ? "selected" : ""}>Cancelada</option></select>${appointment.estado !== "Atendida" && appointment.estado !== "Cancelada" ? `<button class="btn light" data-reschedule="${esc(appointment.id)}">Reprogramar</button><button class="btn light" data-remind-appointment="${esc(appointment.id)}">Recordar por WhatsApp</button><button class="btn light" data-receive-appointment="${esc(appointment.id)}">Recibir esta moto</button>` : ""}<button class="text-button" data-delete-appointment="${esc(appointment.id)}">Eliminar</button></div></article>`;
         }).join("")
       : '<div class="card ops-empty">No hay citas. Usa “Agendar cita” para organizar el ingreso de una moto.</div>';
   }
@@ -287,15 +361,24 @@
     );
   }
 
+  const financeFilter = { from: "", to: "", type: "all" };
+  function financeMovements() {
+    const day = value => String(value || "").includes("T") && Number.isFinite(Date.parse(value)) ? businessDate(new Date(value)) : String(value || "").slice(0, 10);
+    return [
+      ...data.gastos.map(item => ({ fecha: day(item.fecha), tipo: "Gasto", detalle: `${item.categoria} · ${item.detalle}`, valor: -Number(item.valor || 0) })),
+      ...data.compras.filter(item => item.estado !== "Pedido al proveedor").map(item => ({ fecha: day(item.recibido || item.fecha), tipo: "Compra recibida", detalle: `${data.partes.find(part => part.id === item.parteId)?.nombre || "Repuesto"}${item.proveedor ? ` · ${item.proveedor}` : ""}`, valor: -Number(item.total || 0) })),
+      ...data.ordenes.flatMap(order => (order.pagos || []).map(payment => ({ fecha: day(payment.fecha), tipo: "Pago recibido", detalle: `${order.num} · ${order.cliente} · ${payment.medio}`, valor: Number(payment.valor || 0) }))),
+    ].filter(item => (!financeFilter.from || item.fecha >= financeFilter.from) && (!financeFilter.to || item.fecha <= financeFilter.to) && (financeFilter.type === "all" || item.tipo === financeFilter.type)).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  }
+
   /** Summarizes collected payments, expenses and stock purchases as cash movement. */
   function renderFinance() {
     const host = $("#finance-content");
     if (!host) return;
-    const paid = (data.ordenes || []).flatMap((order) => order.pagos || []).reduce((sum, payment) => sum + Number(payment.valor || 0), 0);
-    const expenses = data.gastos.reduce((sum, item) => sum + Number(item.valor || 0), 0);
-    const receivedPurchases = data.compras.filter((item) => item.estado !== "Pedido al proveedor");
-    const purchases = receivedPurchases.reduce((sum, item) => sum + Number(item.total || 0), 0);
-    const pendingPurchases = data.compras.filter((item) => item.estado === "Pedido al proveedor");
+    const recent = financeMovements();
+    const sum = type => recent.filter(row => row.tipo === type).reduce((total, row) => total + row.valor, 0);
+    const paid = sum("Pago recibido"), expenses = -sum("Gasto"), purchases = -sum("Compra recibida");
+    const pendingPurchases = data.compras.filter(item => item.estado === "Pedido al proveedor");
     const balance = paid - expenses - purchases;
     const laborRevenue = (data.ordenes || []).reduce((sum, order) => {
       const quote = data.cotizaciones.find((item) => item.id === order.cotizacionId || item.ordenId === order.id);
@@ -307,19 +390,14 @@
       const labor = (quote?.lineas || []).filter((line) => line.tipo === "mano_obra").reduce((subtotal, line) => subtotal + Number(line.cantidad || 1) * Number(line.valor || 0), 0);
       return sum + labor * Number(order.comisionPct || 0) / 100;
     }, 0);
-    const recent = [
-      ...data.gastos.map((item) => ({ fecha: item.fecha, tipo: "Gasto", detalle: `${item.categoria} · ${item.detalle}`, valor: -Number(item.valor || 0) })),
-      ...receivedPurchases.map((item) => ({ fecha: item.recibido || item.fecha, tipo: "Compra recibida", detalle: `${data.partes.find((part) => part.id === item.parteId)?.nombre || "Repuesto"}${item.proveedor ? ` · ${item.proveedor}` : ""}`, valor: -Number(item.total || 0) })),
-      ...(data.ordenes || []).flatMap((order) => (order.pagos || []).map((payment) => ({ fecha: payment.fecha, tipo: "Pago recibido", detalle: `${order.num} · ${order.cliente} · ${payment.medio}`, valor: Number(payment.valor || 0) }))),
-    ].sort((a, b) => (b.fecha || "").localeCompare(a.fecha || ""));
-    host.innerHTML = `<div class="ops-stats"><article class="stat"><label>Pagos recibidos</label><b>${cash(paid)}</b></article><article class="stat"><label>Gastos registrados</label><b>${cash(expenses)}</b></article><article class="stat"><label>Compras recibidas</label><b>${cash(purchases)}</b></article><article class="stat"><label>Flujo neto registrado</label><b>${cash(balance)}</b></article><article class="stat"><label>Mano de obra cotizada</label><b>${cash(laborRevenue)}</b></article><article class="stat"><label>Comisiones estimadas</label><b>${cash(commissions)}</b></article><article class="stat"><label>Costo de repuestos usados</label><b>${cash(partsCost)}</b></article></div><p class="local-data-note">Mano de obra se calcula desde conceptos clasificados en cotizaciones. Comisiones solo se estiman cuando la orden tiene un porcentaje asignado. Los reportes son operativos, no contables ni fiscales.</p><div class="ops-actions"><button class="btn" data-expense>＋ Registrar gasto</button><button class="btn light" data-purchase>＋ Registrar compra o pedido</button><button class="btn light" data-backup>Respaldo de datos</button></div>${pendingPurchases.length ? `<article class="card ops-table-wrap"><h2>Pedidos de repuestos pendientes</h2><div class="table"><table><thead><tr><th>Repuesto</th><th>Cantidad</th><th>Proveedor</th><th>Llegada estimada</th><th>Total</th><th>Acción</th></tr></thead><tbody>${pendingPurchases.map((item) => `<tr><td>${esc(data.partes.find((part) => part.id === item.parteId)?.nombre || "Repuesto")}</td><td>${Number(item.cantidad)}</td><td>${esc(item.proveedor || "—")}</td><td>${esc(item.llegadaEstimada || "—")}</td><td>${cash(item.total)}</td><td><button class="text-button" data-receive-purchase="${esc(item.id)}">Marcar recibido</button></td></tr>`).join("")}</tbody></table></div></article>` : ""}<article class="card ops-table-wrap"><h2>Movimientos recientes</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Valor</th></tr></thead><tbody>${recent.map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.tipo)}</td><td>${esc(item.detalle)}</td><td>${item.valor < 0 ? "−" : ""}${cash(Math.abs(item.valor))}</td></tr>`).join("") || '<tr><td colspan="4">Sin movimientos.</td></tr>'}</tbody></table></div></article><article class="card ops-table-wrap"><h2>Movimientos de inventario</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Repuesto</th><th>Movimiento</th><th>Unidades</th><th>Detalle</th></tr></thead><tbody>${data.movimientosInventario.slice().reverse().slice(0, 40).map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.nombre)}</td><td>${esc(item.tipo)}</td><td>${item.tipo === "Consumo" ? "−" : "+"}${Number(item.cantidad || 0)}</td><td>${esc(item.detalle || "")}</td></tr>`).join("") || '<tr><td colspan="5">Sin movimientos de inventario registrados.</td></tr>'}</tbody></table></div></article>`;
+    host.innerHTML = `<div class="toolbar finance-filters"><label>Desde <input type="date" data-finance-filter="from" value="${esc(financeFilter.from)}"></label><label>Hasta <input type="date" data-finance-filter="to" value="${esc(financeFilter.to)}"></label><label>Movimiento <select data-finance-filter="type"><option value="all">Todos</option>${["Pago recibido", "Gasto", "Compra recibida"].map(type => `<option ${financeFilter.type === type ? "selected" : ""}>${type}</option>`).join("")}</select></label></div><div class="ops-stats"><article class="stat"><label>Pagos recibidos</label><b>${cash(paid)}</b></article><article class="stat"><label>Gastos registrados</label><b>${cash(expenses)}</b></article><article class="stat"><label>Compras recibidas</label><b>${cash(purchases)}</b></article><article class="stat"><label>Flujo neto registrado</label><b>${cash(balance)}</b></article><article class="stat"><label>Mano de obra cotizada · histórico</label><b>${cash(laborRevenue)}</b></article><article class="stat"><label>Comisiones estimadas · histórico</label><b>${cash(commissions)}</b></article><article class="stat"><label>Repuestos usados · histórico</label><b>${cash(partsCost)}</b></article></div><p class="local-data-note">Mano de obra se calcula desde conceptos clasificados en cotizaciones. Comisiones solo se estiman cuando la orden tiene un porcentaje asignado. Los reportes son operativos, no contables ni fiscales.</p><div class="ops-actions"><button class="btn" data-expense>＋ Registrar gasto</button><button class="btn light" data-purchase>＋ Registrar compra o pedido</button><button class="btn light" data-backup>Respaldo de datos</button></div>${pendingPurchases.length ? `<article class="card ops-table-wrap"><h2>Pedidos de repuestos pendientes</h2><div class="table"><table><thead><tr><th>Repuesto</th><th>Cantidad</th><th>Proveedor</th><th>Llegada estimada</th><th>Total</th><th>Acción</th></tr></thead><tbody>${pendingPurchases.map((item) => `<tr><td>${esc(data.partes.find((part) => part.id === item.parteId)?.nombre || "Repuesto")}</td><td>${Number(item.cantidad)}</td><td>${esc(item.proveedor || "—")}</td><td>${esc(item.llegadaEstimada || "—")}</td><td>${cash(item.total)}</td><td><button class="text-button" data-receive-purchase="${esc(item.id)}">Marcar recibido</button></td></tr>`).join("")}</tbody></table></div></article>` : ""}<article class="card ops-table-wrap"><h2>Movimientos recientes</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Valor</th></tr></thead><tbody>${recent.map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.tipo)}</td><td>${esc(item.detalle)}</td><td>${item.valor < 0 ? "−" : ""}${cash(Math.abs(item.valor))}</td></tr>`).join("") || '<tr><td colspan="4">Sin movimientos.</td></tr>'}</tbody></table></div></article><article class="card ops-table-wrap"><h2>Movimientos de inventario</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Repuesto</th><th>Movimiento</th><th>Unidades</th><th>Detalle</th></tr></thead><tbody>${data.movimientosInventario.slice().reverse().slice(0, 40).map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.nombre)}</td><td>${esc(item.tipo)}</td><td>${["Consumo", "Ajuste de salida"].includes(item.tipo) ? "−" : "+"}${Number(item.cantidad || 0)}</td><td>${esc(item.detalle || "")}</td></tr>`).join("") || '<tr><td colspan="5">Sin movimientos de inventario registrados.</td></tr>'}</tbody></table></div></article>`;
   }
 
   /** Renders a stage summary that opens the existing orders list filtered by state. */
   function renderBoard() {
     const host = $("#workboard");
     if (!host) return;
-    const stages = ["Recibida", "Esperando aprobación", "Autorizada", "En reparación", "Esperando repuesto", "Lista para entregar", "Entregada"];
+    const stages = window.JBIKER_ORDER_STATES;
     host.innerHTML = stages.map((state) => {
       const orders = (data.ordenes || []).filter((order) => order.estado === state);
       return `<button class="card board-stage" data-board-stage="${esc(state)}"><span>${esc(state)}</span><b>${orders.length}</b><small>${orders.slice(0, 2).map((order) => esc(`${order.num} · ${getMoto(order.motoId)?.placa || "Moto"}`)).join("<br>") || "Sin órdenes"}</small></button>`;
@@ -329,7 +407,7 @@
   /** Adds the WhatsApp approval-request action to each expanded quote card. */
   function decorateQuoteActions() {
     for (const quote of data.cotizaciones) {
-      const card = $$(".quote-fold").find((item) => item.querySelector("summary")?.textContent.includes(quote.num));
+      const card = $$(".quote-fold").find((item) => item.dataset.quoteId === quote.id);
       const actions = card?.querySelector(".quote-actions");
       if (!actions || actions.querySelector("[data-request-approval]")) continue;
       const button = document.createElement("button");
@@ -389,10 +467,14 @@
   /** Exports inventory and finance lists to CSV for spreadsheet review. */
   function exportCsv() {
     const rows = [["Fecha", "Tipo", "Detalle", "Valor"]];
-    for (const item of data.gastos) rows.push([item.fecha, `Gasto: ${item.categoria}`, item.detalle, -Number(item.valor || 0)]);
-    for (const item of data.compras.filter((purchase) => purchase.estado !== "Pedido al proveedor")) rows.push([item.recibido || item.fecha, "Compra", `${item.proveedor || ""} ${data.partes.find((part) => part.id === item.parteId)?.nombre || ""}`.trim(), -Number(item.total || 0)]);
-    for (const order of data.ordenes || []) for (const payment of order.pagos || []) rows.push([payment.fecha, "Pago recibido", `${order.num} ${order.cliente} ${payment.medio}`, Number(payment.valor || 0)]);
-    const csv = rows.map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\r\n");
+    for (const row of financeMovements()) rows.push([row.fecha, row.tipo, row.detalle, row.valor]);
+    const csvValue = value => {
+      if (typeof value === "number") return String(value);
+      const text = String(value ?? "");
+      const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
+      return '"' + safe.replaceAll('"', '""') + '"';
+    };
+    const csv = rows.map(row => row.map(csvValue).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
@@ -401,6 +483,13 @@
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
+  $("#finance-content").addEventListener("change", (event) => {
+    const key = event.target.dataset.financeFilter;
+    if (!Object.hasOwn(financeFilter, key)) return;
+    financeFilter[key] = event.target.value;
+    renderFinance();
+    $(`[data-finance-filter="${key}"]`)?.focus();
+  });
   window.renderOperations = renderOperations;
   const baseRender = window.render;
   window.render = function () {
@@ -438,33 +527,13 @@
     }
     const approval = target.closest("[data-request-approval]");
     if (approval) return requestQuoteApproval(approval.dataset.requestApproval);
+    const reschedule = target.closest("[data-reschedule]");
+    if (reschedule) return appointmentForm(reschedule.dataset.reschedule);
     const receiveAppointment = target.closest("[data-receive-appointment]");
     if (receiveAppointment) {
       const appointment = data.citas.find((item) => item.id === receiveAppointment.dataset.receiveAppointment);
       if (!appointment) return;
-      const trigger = document.createElement("button");
-      trigger.dataset.receive = "";
-      trigger.hidden = true;
-      document.body.append(trigger);
-      trigger.click();
-      trigger.remove();
-      setTimeout(() => {
-        const form = $("#form");
-        const bike = $("#receive-bike");
-        const reason = $("#receive-reason");
-        const technician = $("#receive-tech");
-        if (bike && appointment.motoId) bike.value = appointment.motoId;
-        if (reason) reason.value = appointment.motivo || "";
-        if (technician) technician.value = appointment.tecnico || "";
-        if (form && !form.elements.namedItem("citaId")) {
-          const input = document.createElement("input");
-          input.type = "hidden";
-          input.name = "citaId";
-          input.value = appointment.id;
-          form.append(input);
-        }
-      }, 0);
-      return;
+      return window.JBIKER_RECEIVE_APPOINTMENT?.(appointment);
     }
     const reminder = target.closest("[data-history-reminder]");
     if (reminder) return maintenanceForm(reminder.dataset.historyReminder);

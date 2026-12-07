@@ -3,21 +3,21 @@
  * Desarrollador principal: Jhon Zarate.
  * Keeps the app shell available offline and refreshes it on each version bump.
  */
-const CACHE_NAME = "jbiker-central-shell-v40";
+const CACHE_NAME = "jbiker-central-shell-v41";
 const SHELL = [
   "./",
   "./index.html",
   "./styles.css?v=5",
-  "./jbiker-theme.css?v=10",
-  "./app.js?v=4",
-  "./quotes.js?v=2",
+  "./jbiker-theme.css?v=11",
+  "./app.js?v=5",
+  "./quotes.js?v=3",
   "./moto-card.js?v=18",
-  "./workflow.js?v=8",
-  "./operations.js?v=5",
+  "./workflow.js?v=9",
+  "./operations.js?v=6",
   "./neon-config.js?v=4",
-  "./cloud-sync.js?v=12",
-  "./pwa.js?v=1",
-  "./ui-controls.js?v=4",
+  "./cloud-sync.js?v=13",
+  "./pwa.js?v=2",
+  "./ui-controls.js?v=5",
   "./manifest.webmanifest?v=1",
   "./icons/icon-192.png?v=1",
   "./icons/icon-512.png?v=1",
@@ -67,10 +67,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) =>
-            cache.put("./index.html", copy),
-          );
+          if (response.ok && /text\/html/i.test(response.headers.get("content-type") || "")) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put("./index.html", copy)).catch(() => {});
+          }
           return response;
         })
         .catch(() => caches.match("./index.html")),

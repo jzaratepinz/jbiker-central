@@ -1,0 +1,203 @@
+/* Local browser regression test; Neon and internet requests are never contacted. */
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+const root = path.resolve(__dirname, "..");
+const original = {
+  motos: [{ id:"m1", marca:"Benelli", modelo:"TNT", placa:"ABC-12D", cliente:"Cliente QA", telefono:"3000000000", anio:2023, estado:"Registrada" }],
+  partes: [{ id:"p1", nombre:"Filtro", ref:"QA-01", aplica:"Benelli", stock:6, precio:10000 }],
+  cotizaciones: [{ id:"q1", num:"JB-001", cliente:"Cliente QA", moto:"m1", fecha:"2026-12-06", detalle:"Servicio", total:100000, estado:"Entregada", ordenId:"o1" }],
+  ordenes: [{ id:"o1", num:"OT-001", motoId:"m1", cotizacionId:"q1", cliente:"Cliente QA", estado:"Entregada", entregada:"2026-12-06T15:30:00Z", recibido:"2026-12-06T14:30:00Z", pagos:[{ valor:20000, medio:"Efectivo", fecha:"2026-12-06T15:30:00Z" }], repuestosUsados:[] }],
+  citas:[], gastos:[], compras:[], movimientosInventario:[],
+  serviciosFrecuentes:[{nombre:"Ajuste QA", conceptos:[{concepto:"Lubricación QA", tipo:"mano_obra", cantidad:1, valor:25050}]}],
+};
+const user = { id:"account", email:"qa@example.invalid", name:"Taller QA" };
+const mock = `
+const currentUser=${JSON.stringify(user)};
+export function createClient() {
+ return {
+  auth: {
+   getSession: async()=>({data:sessionStorage.getItem("qa-signedout")?null:{user:currentUser}}),
+   signOut: async()=>{ await fetch("/__signout", {method:"POST"}); sessionStorage.setItem("qa-signedout","1"); return {error:null}; },
+  },
+  rpc: async name=>({data:name==="jbiker_principal_id"?"workshop":name==="jbiker_list_admins"?[]:true}),
+  from: () => {
+   const filters={}; let kind="read", body;
+   const query={
+    eq(key,value){filters[key]=value;return query;}, limit(){return query;}, select(){return query;},
+    update(value){ kind="update";body=value;return query; }, insert(value){kind="insert";body=value;return query;},
+    then(resolve,reject){return fetch("/__snapshot",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind,filters,body})}).then(r=>r.json()).then(resolve,reject);},
+   };return query;
+  },
+ };
+}`;
+let store, log, fail;
+function reset(){store={payload:structuredClone(original),updated_at:"2026-12-06T00:00:00+00:00"}; log=[]; fail=false;}
+let origin;
+const server = http.createServer(async (req,res)=>{
+ const pathname = new URL(req.url,"http://localhost").pathname;
+ if (pathname==="/__signout"){log.push("signout");res.end("{}");return;}
+ if(pathname==="/__snapshot"){
+   let text="";for await(const chunk of req)text+=chunk;
+   const {kind,filters,body}=JSON.parse(text);
+   log.push(kind);
+   let data=[], error=null;
+   if(kind==="read")data=[store];
+   else if(fail)error={message:"Red no disponible"};
+   else if(kind==="update"&&filters.user_id==="workshop"&&filters.updated_at===store.updated_at){
+     store={payload:body.payload,updated_at:body.updated_at};data=[{updated_at:store.updated_at}];
+   }
+   res.setHeader("content-type","application/json");res.end(JSON.stringify({data,error}));return;
+ }
+ if(pathname==="/__neon.js"){res.setHeader("content-type","text/javascript");res.end(mock);return;}
+ const rel=pathname==="/"?"index.html":pathname.slice(1);
+ if (!/^(?:[\w.-]+|icons\/[\w.-]+)$/.test(rel)){res.writeHead(404).end();return;}
+ try {
+   let content=fs.readFileSync(path.join(root,rel));
+   const ext=path.extname(rel);
+   if(rel==="cloud-sync.js")content=content.toString().replace(/https:\/\/esm\.sh\/[^"]+/,"/__neon.js");
+   if (rel==="pwa.js") content="";
+   const mime={".html":"text/html",".js":"text/javascript",".css":"text/css",".png":"image/png",".webmanifest":"application/manifest+json"};
+   res.setHeader("content-type",mime[ext]||"application/octet-stream");res.end(content);
+ } catch {res.writeHead(404).end();}
+});
+const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbiker-central")));
+(async()=>{
+ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));origin="http://127.0.0.1:"+server.address().port;
+ const executablePath = process.env.CHROMIUM_PATH || undefined;
+ const browser=await chromium.launch({executablePath,args:["--no-sandbox"]});
+ try {
+  const pageFor=async(width, height=850)=>{
+   const page=await browser.newPage({viewport:{width,height},acceptDownloads:true});
+   page.setDefaultTimeout(8000);
+   const errors=[];page.on("pageerror",e=>errors.push(e.message));page.errors=errors;
+   await page.route("**/*",r=>r.request().url().startsWith(origin+"/")?r.continue():r.abort());
+   await page.goto(origin);await page.locator("#app-shell").waitFor({state:"visible"});return page;
+  };
+  for(const width of [320,390,1330]){
+   reset();const page=await pageFor(width);
+   assert(await page.getByRole("heading",{name:"Tu taller hoy"}).isVisible());
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll("body *")].map(node=>[node.id||node.className,node.getBoundingClientRect().right,node.getBoundingClientRect().width]).filter(([,right,width])=>width&&right>innerWidth).slice(0,24))));
+   if(width<700){
+    assert(await page.locator(".mobile-quick").isVisible());
+    await page.locator("#mobile-more").click();assert(await page.locator(".nav").isVisible());
+    await page.locator('.nav [data-view=ordenes]').click();
+   }else await page.locator('.nav [data-view=ordenes]').click();
+   await page.locator("#order-search").fill("abc12d");assert(await page.getByText("OT-001",{exact:false}).first().isVisible());
+   await page.locator("#order-search").fill("no existe");assert(await page.getByText("No hay órdenes que coincidan con los filtros.").isVisible());
+   await page.locator("#order-search").clear();
+   await page.locator("[data-order-payment]").click();
+   assert(await page.locator("#payment-amount").isVisible());
+   await page.locator("#payment-amount").fill("30000");await page.locator("#payment-method").selectOption("Transferencia");
+   await page.getByRole("button",{name:"Guardar abono"}).click();
+   const order=(await snapshot(page)).ordenes[0];
+   assert.equal(order.estado,"Entregada");assert.equal(order.entregada,original.ordenes[0].entregada);assert.equal(order.pagos[1].valor,30000);
+   assert.equal(await page.getByRole("button",{name:"Instalar app",exact:true}).count(),0);
+   await page.setViewportSize({width,height:537});
+   await page.locator("#profile-open").click();assert(await page.locator("#profile-account-tab").isVisible());
+   await page.locator("#profile-admin-tab").click();
+   assert(await page.locator("#admin-management").isVisible());
+   assert(await page.evaluate(()=>{
+     const box = s => document.querySelector(s).getBoundingClientRect();
+     const bar = box(".profile-tabs"), account = box("#profile-account-tab"), admin = box("#profile-admin-tab"), section = box("#admin-management");
+     return account.right <= admin.left && Math.max(account.bottom,admin.bottom) <= bar.bottom && bar.bottom <= section.top && box(".profile-card").width <= innerWidth;
+   }));
+   await page.locator("#profile-account-tab").click();
+   assert(await page.locator("#profile-account-section").isVisible());
+   await page.keyboard.press("Escape");assert(await page.locator("#profile-panel").isHidden());
+   assert.deepEqual(page.errors,[]);await page.close();console.log("Responsive + búsqueda + abono + perfil",width,"OK");
+  }
+
+  reset();
+  const page=await pageFor(1330);
+  await page.locator('.nav [data-view=repuestos]').click();await page.locator("[data-edit-part]").click();
+  assert.equal(await page.locator("#modal-title").textContent(),"Editar repuesto");
+  await page.locator("#field-precio").fill("25050");await page.getByRole("button",{name:"Guardar cambios"}).click();
+  let part=(await snapshot(page)).partes;assert.equal(part.length,1);assert.equal(part[0].stock,6);assert.equal(part[0].precio,25050);
+  await page.locator('.nav [data-view=inicio]').click();await page.locator('#v-inicio [data-new=cotizacion]').click();
+  await page.locator("#apply-template").click();assert.equal(await page.locator(".line-row").count(),1);
+  await page.locator("#quote-template").selectOption("0");await page.locator("#apply-template").click();
+  assert.equal(await page.locator(".line-row").count(),1);assert.equal(await page.locator('.line-row [name=concepto]').inputValue(),"Lubricación QA");
+  assert(await page.locator('.line-row [name=valor]').evaluate(e=>e.checkValidity()));
+  await page.keyboard.press("Escape");
+  await page.locator('.nav [data-view=finanzas]').click();
+  await page.locator("[data-backup]").click();
+  await page.locator("#import-backup").setInputFiles({name:"incompleto.json",mimeType:"application/json",buffer:Buffer.from('{"motos":[]}')});
+  await page.waitForFunction(()=>document.getElementById("backup-status").textContent.includes("incompleta"));
+  const newer=structuredClone(original);newer.serviciosFrecuentes[0].nombre="Plantilla restaurada";
+  await page.locator("#import-backup").setInputFiles({name:"valido.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(newer))});
+  await page.locator("#backup-preview").waitFor({state:"visible"});
+  await page.getByRole("button",{name:"Restaurar datos compartidos"}).click();
+  assert.match(await page.locator("#backup-status").textContent(),/Descarga una copia/);
+  const download=page.waitForEvent("download");await page.locator("#export-backup").click();await download;
+  page.once("dialog",d=>d.accept());
+  await page.getByRole("button",{name:"Restaurar datos compartidos"}).click();
+  await page.locator("#bg").waitFor({state:"hidden"});
+  assert.equal(store.payload.serviciosFrecuentes[0].nombre,"Plantilla restaurada");
+  assert.deepEqual(page.errors,[]);await page.close();
+  console.log("Editar repuesto + plantilla + respaldo seguro OK");
+
+  reset();
+  const intake=await pageFor(390);
+  await intake.locator("#mobile-more").click();
+  await intake.locator('.nav [data-view=agenda]').click();
+  await intake.locator("[data-new-appointment]").click();
+  await intake.locator("#appointment-bike").selectOption("m1");
+  await intake.locator("#appointment-reason").fill("Diagnóstico de prueba");
+  await intake.locator("#form .actions button").last().click();
+  const appointment=(await snapshot(intake)).citas[0];assert(appointment);
+  await intake.locator("[data-reschedule]").click();
+  await intake.locator("#appointment-time").fill("11:45");
+  await intake.locator("#form .actions button").last().click();
+  assert.equal((await snapshot(intake)).citas[0].hora,"11:45");
+  await intake.locator("[data-receive-appointment]").click();
+  assert.equal(await intake.locator("#receive-reason").inputValue(),"Diagnóstico de prueba");
+  await intake.locator('[name=aceptacion]').check();
+  await intake.locator("#form .actions button").last().click();
+  await intake.locator("#bg").waitFor({state:"hidden"});
+  let records=await snapshot(intake);
+  const newOrder=records.ordenes.find(row=>row.id!=="o1");assert(newOrder);
+  assert.equal(newOrder.citaId,appointment.id);assert.equal(records.citas[0].estado,"Atendida");
+  await intake.locator("[data-order-quote]").click();
+  assert.equal(await intake.locator("#quote-bike").inputValue(),"m1");
+  await intake.locator('[name=concepto]').fill("Mano de obra QA");await intake.locator('[name=valor]').fill("25050");
+  await intake.locator("#form .actions button").last().click();
+  await intake.locator("#bg").waitFor({state:"hidden"});
+  records=await snapshot(intake);
+  const linked=records.ordenes.find(row=>row.id===newOrder.id);
+  assert.equal(linked.estado,"Esperando aprobación");
+  assert.equal(records.cotizaciones.find(q=>q.id===linked.cotizacionId).ordenId,linked.id);
+  await intake.locator("#mobile-more").click();
+  await intake.locator('.nav [data-view=finanzas]').click();
+  await intake.locator('[data-finance-filter=type]').selectOption("Pago recibido");
+  assert(await intake.getByText("Pago recibido",{exact:true}).last().isVisible());
+  const csvDownload=intake.waitForEvent("download");
+  await intake.locator("[data-export-csv]").click();
+  const csv=fs.readFileSync(await (await csvDownload).path(),"utf8");
+  assert(csv.includes('"Pago recibido"')&&csv.includes("20000"));
+  assert.deepEqual(intake.errors,[]);await intake.close();
+  console.log("Agenda → recepción → cotización vinculada + Caja/CSV en móvil OK");
+
+  reset(); const a=await pageFor(1330), b=await pageFor(390);
+  await a.evaluate(()=>{data.partes[0].stock=8;save();document.querySelector("#cloud-signout").click();});
+  await a.locator("#auth-gate").waitFor({state:"visible"});assert.deepEqual(log.slice(-2),["update","signout"]);assert.equal(store.payload.partes[0].stock,8);
+  await b.evaluate(()=>{data.partes[0].precio=30000;save();});
+  await b.waitForFunction(()=>document.getElementById("cloud-status").textContent.includes("Conflicto"));
+  assert.equal(store.payload.partes[0].precio,10000);assert.equal((await snapshot(b)).partes[0].precio,30000);
+  await b.reload();await b.locator("#app-shell").waitFor({state:"visible"});
+  assert.match(await b.locator("#cloud-status").textContent(),/Conflicto/);
+  assert.equal((await snapshot(b)).partes[0].precio,30000);
+  await a.close();await b.close();
+
+  reset();const transient=await pageFor(1330);fail=true;
+  await transient.evaluate(()=>{data.partes[0].stock=9;save();document.querySelector("#cloud-signout").click();});
+  await transient.waitForFunction(()=>document.getElementById("cloud-status").textContent.includes("Pendiente"));
+  assert(!log.includes("signout"));assert.equal((await snapshot(transient)).partes[0].stock,9);
+  fail=false;await transient.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await transient.waitForFunction(()=>document.getElementById("cloud-status").textContent==="Sincronizado");
+  assert.equal(store.payload.partes[0].stock,9);await transient.close();
+  console.log("Salida inmediata + conflicto + borrador tras recarga + reintento OK");
+ } finally {await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>server.close());

@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1">
 <title>JBiker Central | J Biker</title>
 <link rel="stylesheet" href="./styles.css?v=5">
-<link rel="stylesheet" href="./jbiker-theme.css?v=10">
+<link rel="stylesheet" href="./jbiker-theme.css?v=11">
 </head>
 <body>
 <div class="auth-gate" id="auth-gate">
@@ -61,17 +61,17 @@
 </section>
 </div>
 <div class="app" id="app-shell" hidden>
-<aside class="side">
+<aside class="side" id="workshop-sidebar">
 <div class="brand">
 <img class="brand-emblem" src="./icons/jbiker-emblem.png?v=1" alt="">
 <div>JBiker Central<small>Administración del taller</small>
 </div>
 </div>
 <div class="label">TALLER</div>
-<nav class="nav">
+<nav class="nav" aria-label="Módulos del taller">
 <button class="active" data-view="inicio" aria-label="Resumen">
 <span class="nav-icon">▦</span>
-<span class="nav-label">Inicio</span>
+<span class="nav-label">Resumen</span>
 </button>
 <button data-view="motos" aria-label="Motos">
 <span class="nav-icon">◉</span>
@@ -87,11 +87,11 @@
 </button>
 <button data-view="repuestos" aria-label="Repuestos">
 <span class="nav-icon">⚙</span>
-<span class="nav-label">Partes</span>
+<span class="nav-label">Repuestos</span>
 </button>
 <button data-view="cotizaciones" aria-label="Cotizaciones">
 <span class="nav-icon">▤</span>
-<span class="nav-label">Cotiz.</span>
+<span class="nav-label">Cotizaciones</span>
 </button>
 <button data-view="agenda" aria-label="Agenda">
 <span class="nav-icon">◷</span>
@@ -105,6 +105,7 @@
 <span class="nav-icon">$</span>
 <span class="nav-label">Caja</span>
 </button>
+<button class="mobile-menu-action" type="button" data-mobile-action="cloud-signout">Cerrar sesión</button>
 </nav>
 <div class="foot">
 <b>J Biker</b>
@@ -122,7 +123,7 @@
 </span>
 </div>
 <div class="top-actions">
-<span class="cloud-status" id="cloud-status" data-state="local">Sincronización</span>
+<span class="cloud-status" id="cloud-status" data-state="local" role="status">Sincronización</span>
 <span class="cloud-account" id="cloud-account">
 </span>
 <button type="button" class="profile-open" id="profile-open" aria-label="Perfil del administrador" hidden>
@@ -133,18 +134,32 @@
 <button type="button" class="btn light install-btn" id="cloud-signout" hidden>Cerrar sesión</button>
 <span id="date">
 </span>
-<button class="menu-toggle" id="menu-toggle" type="button" aria-label="Abrir menú" aria-expanded="false">•••</button>
-<button class="btn light install-btn" id="install-app">Instalar app</button>
+<button class="menu-toggle" id="menu-toggle" type="button" aria-label="Abrir menú" aria-controls="workshop-sidebar" aria-expanded="false">•••</button>
 </div>
 </div>
 <section class="view active" id="v-inicio">
-<div class="title">
+<div class="title dashboard-title">
 <div>
-<h1 id="dashboard-greeting">Hola 👋</h1>
-<p>Así va el movimiento de tu taller hoy.</p>
+<span id="dashboard-greeting" class="dashboard-kicker">Resumen operativo</span>
+<h1>Tu taller hoy</h1>
+<p>Prioriza entregas, citas y órdenes pendientes.</p>
 </div>
-<button class="btn" data-new="cotizacion">＋ Nueva cotización</button>
+<div class="dashboard-actions">
+<button class="btn light" data-new="cotizacion" data-requires-view="cotizaciones">Nueva cotización</button>
+<button class="btn dashboard-primary" data-receive data-requires-view="ordenes">＋ Recibir moto</button>
 </div>
+</div>
+<div class="dashboard-metrics">
+<button class="stat dashboard-metric" data-goto="ordenes" data-requires-view="ordenes"><span>Órdenes activas</span><b id="n-orders-open">0</b><small>Ver órdenes</small></button>
+<button class="stat dashboard-metric dashboard-hot" data-goto="ordenes" data-ready-orders data-requires-view="ordenes"><span>Listas para entrega</span><b id="n-ready">0</b><small>Filtrar por listas</small></button>
+<button class="stat dashboard-metric" data-goto="agenda" data-requires-view="agenda"><span>Citas pendientes hoy</span><b id="n-appointments-today">0</b><small>Ver agenda</small></button>
+<button class="stat dashboard-metric" data-goto="finanzas" data-requires-view="finanzas"><span>Saldo por cobrar</span><b id="n-receivable">$0</b><small>Ver caja</small></button>
+</div>
+<div class="row dashboard-focus">
+<article class="card"><div class="card-head"><div><h2>Prioridades de hoy</h2><small>Citas del día y motos listas para entregar</small></div></div><div class="list" id="today-priorities"></div></article>
+<article class="card"><div class="card-head"><div><h2>Stock bajo</h2><small>Repuestos con pocas unidades</small></div><button class="btn light" data-goto="repuestos" data-requires-view="repuestos">Ver stock</button></div><div class="list" id="low-stock"></div></article>
+</div>
+<details class="dashboard-more"><summary>Ver indicadores e historial reciente</summary>
 <div class="stats">
 <div class="stat">
 <label>Motos registradas</label>
@@ -161,14 +176,6 @@
 <div class="stat">
 <label>Valor cotizado este mes</label>
 <b id="n-total">$0</b>
-</div>
-<div class="stat">
-<label>Órdenes activas</label>
-<b id="n-orders-open">0</b>
-</div>
-<div class="stat">
-<label>Citas pendientes hoy</label>
-<b id="n-appointments-today">0</b>
 </div>
 </div>
 <div class="row">
@@ -193,16 +200,6 @@
 <tbody id="recent-bikes">
 </tbody>
 </table>
-</div>
-</article>
-<article class="card">
-<div class="card-head">
-<div>
-<h2>Inventario por revisar</h2>
-<small>Repuestos con pocas unidades</small>
-</div>
-</div>
-<div class="list" id="low-stock">
 </div>
 </article>
 </div>
@@ -231,6 +228,7 @@
 </table>
 </div>
 </article>
+</details>
 </section>
 <section class="view" id="v-motos">
 <div class="title">
@@ -271,6 +269,8 @@
 <button class="btn" data-receive>＋ Recibir moto</button>
 </div>
 <div class="toolbar">
+<input id="order-search" type="search" aria-label="Buscar orden por número, placa o cliente" placeholder="Busca por número, placa o cliente">
+<button class="btn light" data-goto="tablero" data-requires-view="tablero">Ver tablero</button>
 <select id="order-status-filter" aria-label="Filtrar órdenes por estado">
 <option value="all">Todos los estados</option>
 <option>Recibida</option>
@@ -390,6 +390,12 @@
 </section>
 <footer class="app-credit">© 2026 Jhon Zarate · Desarrollador principal</footer>
 </main>
+<nav class="mobile-quick" aria-label="Accesos rápidos del taller">
+<button type="button" data-goto="inicio" aria-current="page">Resumen</button>
+<button type="button" data-goto="ordenes" data-requires-view="ordenes">Órdenes</button>
+<button type="button" data-receive data-requires-view="ordenes">＋ Recibir</button>
+<button type="button" id="mobile-more" aria-controls="workshop-sidebar" aria-expanded="false">Más</button>
+</nav>
 </div>
 <div class="profile-panel" id="profile-panel" hidden>
 <section class="profile-card" role="dialog" aria-modal="true" aria-labelledby="profile-title">
@@ -464,25 +470,25 @@
 </form>
 </section>
 </div>
-<div class="toast" id="toast">
+<div class="toast" id="toast" role="status" aria-live="polite">
 </div>
-<script defer src="./app.js?v=4">
+<script defer src="./app.js?v=5">
 </script>
-<script defer src="./quotes.js?v=2">
+<script defer src="./quotes.js?v=3">
 </script>
 <script defer src="./moto-card.js?v=18">
 </script>
-<script defer src="./workflow.js?v=8">
+<script defer src="./workflow.js?v=9">
 </script>
-<script defer src="./operations.js?v=5">
+<script defer src="./operations.js?v=6">
 </script>
 <script defer src="./neon-config.js?v=4">
 </script>
-<script type="module" src="./cloud-sync.js?v=12">
+<script type="module" src="./cloud-sync.js?v=13">
 </script>
-<script defer src="./pwa.js?v=1">
+<script defer src="./pwa.js?v=2">
 </script>
-<script defer src="./ui-controls.js?v=4">
+<script defer src="./ui-controls.js?v=5">
 </script>
 </body>
 </html>
