@@ -155,6 +155,8 @@ window.openForm = openForm;
 /** Confirms record deletion and writes a stock adjustment to the movement ledger. */
 document.addEventListener("click", (event) => {
   const target = event.target;
+  const view = target.closest("[data-view]");
+  if (view) go(view.dataset.view);
   const navigate = target.closest("[data-goto]");
   if (navigate) go(navigate.dataset.goto);
   const create = target.closest("[data-new]");
