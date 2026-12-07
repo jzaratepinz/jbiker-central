@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1">
 <title>JBiker Central | J Biker</title>
 <link rel="stylesheet" href="./styles.css?v=5">
-<link rel="stylesheet" href="./jbiker-theme.css?v=11">
+<link rel="stylesheet" href="./jbiker-theme.css?v=12">
 </head>
 <body>
 <div class="auth-gate" id="auth-gate">
@@ -113,7 +113,7 @@
 </div>
 </aside>
 <main>
-<div class="top">
+<header class="top workshop-header" aria-label="Cabecera del taller">
 <div class="top-left">
 <button type="button" class="top-brand" id="home-logo" aria-label="JBiker, volver al Resumen">
 <img class="top-brand-emblem" src="./icons/jbiker-emblem.png?v=1" alt="">
@@ -122,21 +122,21 @@
 <span class="top-crumb">J Biker / <b id="crumb">Resumen</b>
 </span>
 </div>
+<span class="cloud-status workshop-sync" id="cloud-status" data-state="local" role="status">Sincronización</span>
 <div class="top-actions">
-<span class="cloud-status" id="cloud-status" data-state="local" role="status">Sincronización</span>
 <span class="cloud-account" id="cloud-account">
 </span>
 <button type="button" class="profile-open" id="profile-open" aria-label="Perfil del administrador" hidden>
 <span class="profile-avatar-fallback" id="profile-avatar-fallback">J</span>
 <img id="profile-avatar" alt="" hidden>
-<span id="profile-name-short">Perfil</span>
+<span id="profile-name-short">Perfil</span><span class="mobile-profile-label" aria-hidden="true">Perfil</span>
 </button>
 <button type="button" class="btn light install-btn" id="cloud-signout" hidden>Cerrar sesión</button>
 <span id="date">
 </span>
 <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Abrir menú" aria-controls="workshop-sidebar" aria-expanded="false">•••</button>
 </div>
-</div>
+</header>
 <section class="view active" id="v-inicio">
 <div class="title dashboard-title">
 <div>
@@ -486,9 +486,9 @@
 </script>
 <script type="module" src="./cloud-sync.js?v=13">
 </script>
-<script defer src="./pwa.js?v=2">
+<script defer src="./pwa.js?v=3">
 </script>
-<script defer src="./ui-controls.js?v=5">
+<script defer src="./ui-controls.js?v=6">
 </script>
 </body>
 </html>

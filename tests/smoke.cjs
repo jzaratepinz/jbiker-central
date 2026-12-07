@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+const { chromium, webkit, devices } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const root = path.resolve(__dirname, "..");
 const original = {
   motos: [{ id:"m1", marca:"Benelli", modelo:"TNT", placa:"ABC-12D", cliente:"Cliente QA", telefono:"3000000000", anio:2023, estado:"Registrada" }],
@@ -67,15 +67,49 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
 (async()=>{
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));origin="http://127.0.0.1:"+server.address().port;
  const executablePath = process.env.CHROMIUM_PATH || undefined;
- const browser=await chromium.launch({executablePath,args:["--no-sandbox"]});
+ const useWebkit=process.env.JBIKER_WEBKIT==="1";
+ const browser=useWebkit?await webkit.launch():await chromium.launch({executablePath,args:["--no-sandbox"]});
  try {
   const pageFor=async(width, height=850)=>{
-   const page=await browser.newPage({viewport:{width,height},acceptDownloads:true});
+   const phone = useWebkit && (width < 700 || height < 520);
+   const page=await browser.newPage({...(phone?devices["iPhone 13"]:{}),viewport:{width,height},acceptDownloads:true});
    page.setDefaultTimeout(8000);
    const errors=[];page.on("pageerror",e=>errors.push(e.message));page.errors=errors;
    await page.route("**/*",r=>r.request().url().startsWith(origin+"/")?r.continue():r.abort());
    await page.goto(origin);await page.locator("#app-shell").waitFor({state:"visible"});return page;
   };
+  assert(!/id="install-app"|>Instalar app</.test(fs.readFileSync(path.join(root,"index.html"),"utf8")));
+  for (const [width,height] of [[320,568],[375,667],[390,844],[430,932],[701,768],[768,1024],[844,390],[1121,850],[1330,850]]) {
+   reset(); const page=await pageFor(width,height);
+   await page.evaluate(() => {
+     document.getElementById("profile-name-short").textContent = "Nombre largo de administrador para comprobar recortes";
+     document.getElementById("cloud-account").textContent = "nombre.muy.largo.en.el.taller@example.invalid";
+     document.getElementById("cloud-status").textContent = "Sin conexión · cambios pendientes de sincronizar";
+     document.getElementById("crumb").textContent = "Historial y mantenimientos";
+   });
+   const overlap=await page.evaluate(()=>{
+    const header=document.querySelector(".workshop-header").getBoundingClientRect();
+    const ids=["#home-logo",".top-crumb","#cloud-status","#profile-open","#menu-toggle","#cloud-signout","#date",".cloud-account"];
+    const items=ids.map(name=>[name,document.querySelector(name)?.getBoundingClientRect()]).filter(([,box])=>box?.width&&box?.height);
+    const errors=[];
+    items.forEach(([name,a],i)=>{
+     if(a.left<header.left-.5 || a.right>header.right+.5 || a.top<header.top-.5 || a.bottom>header.bottom+.5) errors.push(name+" fuera de la cabecera");
+     for(const [other,b] of items.slice(i+1)) if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>1 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1) errors.push(name+" se cruza con "+other);
+    });
+    return errors;
+   });
+   assert.deepEqual(overlap,[],width+"×"+height);
+   await page.locator("#profile-open").click();
+   assert(await page.locator("#profile-panel").isVisible());
+   await page.locator("#profile-close").click();
+   if(width<=700) {
+    await page.locator("#menu-toggle").click();
+    assert(await page.evaluate(()=>document.querySelector(".side").getBoundingClientRect().top>=document.querySelector(".workshop-header").getBoundingClientRect().bottom));
+   }
+   assert.deepEqual(page.errors,[]); await page.close();
+   console.log("Cabecera",useWebkit?"WebKit/iPhone":"Chromium",width,height,"OK");
+  }
+  if(process.env.JBIKER_HEADER_ONLY==="1")return;
   for(const width of [320,390,1330]){
    reset();const page=await pageFor(width);
    assert(await page.getByRole("heading",{name:"Tu taller hoy"}).isVisible());

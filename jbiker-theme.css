@@ -282,9 +282,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand-orange); b
 
 .mobile-menu-action { display: none !important; }
 @media (max-width: 700px) {
-  .top-actions { min-width: 0; }
-  .top-actions #cloud-signout { display: none !important; }
-  .top-actions .cloud-status { max-width: min(43vw, 160px); min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: center; }
   .side.open .nav .mobile-menu-action { display: flex !important; margin-top: 3px; }
 }
 
@@ -298,4 +295,47 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand-orange); b
   .profile-card { max-height: calc(100dvh - env(safe-area-inset-top) - 12px); }
   .profile-card > .profile-tabs .profile-tab { padding-inline: 5px; }
   .top-actions .profile-open { flex: 0 0 auto; }
+}
+
+/* Header tracks keep brand, profile and menu apart, including long account names. */
+.workshop-header { display: grid; grid-template-columns: minmax(110px,1fr) minmax(0,max-content) minmax(0,max-content); align-items: center; gap: 10px; }
+.workshop-header .top-left, .workshop-header .top-actions { min-width: 0; }
+.workshop-header .top-brand { flex: 0 0 auto; min-height: 44px; }
+.workshop-header .top-crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workshop-header .top-actions { width: auto; justify-content: end; flex-wrap: wrap; }
+.workshop-header .workshop-sync { max-width: 150px; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: end; }
+.workshop-header #profile-open { min-width: 0; max-width: 180px; min-height: 44px; }
+.workshop-header #profile-name-short { max-width: 125px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workshop-header [hidden], .workshop-header .mobile-profile-label { display: none !important; }
+@media (max-width: 1120px) {
+  .workshop-header .cloud-account, .workshop-header #date { display: none; }
+}
+@media (max-width: 1020px) {
+  .workshop-header {
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-areas: "brand controls" "page sync";
+    row-gap: 4px; column-gap: 8px;
+    padding: 7px max(9px, env(safe-area-inset-right)) 8px max(9px, env(safe-area-inset-left));
+    top: env(safe-area-inset-top);
+    border-radius: 12px;
+  }
+  .workshop-header .top-left { display: contents; }
+  .workshop-header .top-brand { grid-area: brand; justify-self: start; max-width: 100%; min-width: 0; }
+  .workshop-header .top-brand img { width: 32px; height: 32px; flex: 0 0 32px; }
+  .workshop-header .top-brand b { font-size: .93rem; overflow: hidden; text-overflow: ellipsis; }
+  .workshop-header .top-crumb { grid-area: page; display: block; max-width: none; font-size: .76rem; }
+  .workshop-header .workshop-sync { grid-area: sync; display: block; max-width: min(44vw,165px); justify-self: end; font-size: .72rem; }
+  .workshop-header .top-actions { grid-area: controls; justify-content: end; flex-wrap: nowrap; gap: 5px; }
+  .workshop-header .cloud-account, .workshop-header #date, .workshop-header #cloud-signout, .workshop-header #profile-name-short { display: none !important; }
+  .workshop-header #profile-open { display: inline-flex; min-height: 44px; min-width: 44px; padding: 4px 7px; gap: 5px; }
+  .workshop-header #profile-open .mobile-profile-label { display: inline !important; font-size: .74rem; font-weight: 680; }
+  .workshop-header #menu-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 6px; }
+  .workshop-header .top-brand:hover, .workshop-header #profile-open:hover { transform: none; }
+}
+@media (max-width: 700px) {
+  .side.open { top: var(--workshop-menu-top, calc(105px + env(safe-area-inset-top))); max-height: max(120px,calc(100dvh - var(--workshop-menu-top, 105px) - 65px)); }
+}
+@media (min-width: 701px) and (max-width: 1020px) {
+  .workshop-header #cloud-signout { display: inline-flex !important; flex: none; }
+  .workshop-header #menu-toggle { display: none; }
 }

@@ -9,6 +9,12 @@ const menuButton = document.getElementById("menu-toggle");
 const sidebar = document.querySelector(".side");
 const navigation = document.querySelector(".nav");
 const mobileMore = document.getElementById("mobile-more");
+const workshopHeader = document.querySelector(".workshop-header");
+function updateMobileMenuPosition() {
+  if (!workshopHeader || !sidebar.classList.contains("open")) return;
+  sidebar.style.setProperty("--workshop-menu-top", `${Math.max(8,Math.ceil(workshopHeader.getBoundingClientRect().bottom + 6))}px`);
+}
+window.addEventListener("resize", updateMobileMenuPosition);
 const profileOverlay = document.getElementById("profile-panel");
 const dialogStates = [
   { overlay: modalBackdrop, opened: () => modalBackdrop.classList.contains("open"), close: () => closeModal() },
@@ -56,7 +62,7 @@ function toggleSidebar() {
   const open = sidebar.classList.toggle("open");
   menuButton.setAttribute("aria-expanded", String(open));
   mobileMore?.setAttribute("aria-expanded", String(open));
-  if (open) focusable(sidebar)[0]?.focus();
+  if (open) { updateMobileMenuPosition(); focusable(sidebar)[0]?.focus({preventScroll:true}); }
 }
 menuButton.addEventListener("click", toggleSidebar);
 mobileMore?.addEventListener("click", toggleSidebar);

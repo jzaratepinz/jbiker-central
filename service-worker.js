@@ -3,12 +3,12 @@
  * Desarrollador principal: Jhon Zarate.
  * Keeps the app shell available offline and refreshes it on each version bump.
  */
-const CACHE_NAME = "jbiker-central-shell-v41";
+const CACHE_NAME = "jbiker-central-shell-v42";
 const SHELL = [
   "./",
   "./index.html",
   "./styles.css?v=5",
-  "./jbiker-theme.css?v=11",
+  "./jbiker-theme.css?v=12",
   "./app.js?v=5",
   "./quotes.js?v=3",
   "./moto-card.js?v=18",
@@ -16,8 +16,8 @@ const SHELL = [
   "./operations.js?v=6",
   "./neon-config.js?v=4",
   "./cloud-sync.js?v=13",
-  "./pwa.js?v=2",
-  "./ui-controls.js?v=5",
+  "./pwa.js?v=3",
+  "./ui-controls.js?v=6",
   "./manifest.webmanifest?v=1",
   "./icons/icon-192.png?v=1",
   "./icons/icon-512.png?v=1",
@@ -65,7 +65,7 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: "no-cache" })
         .then((response) => {
           if (response.ok && /text\/html/i.test(response.headers.get("content-type") || "")) {
             const copy = response.clone();
