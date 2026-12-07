@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1">
 <title>JBiker Central | J Biker</title>
 <link rel="stylesheet" href="./styles.css?v=5">
-<link rel="stylesheet" href="./jbiker-theme.css?v=4">
+<link rel="stylesheet" href="./jbiker-theme.css?v=5">
 </head>
 <body>
 <div class="auth-gate" id="auth-gate">
@@ -403,24 +403,24 @@
 <button type="button" class="profile-close" id="profile-close" aria-label="Cerrar perfil">×</button>
 </div>
 <div class="profile-summary">
+<button type="button" class="profile-photo-picker" id="profile-photo-pick" aria-label="Cambiar foto de perfil" aria-controls="profile-photo">
 <img class="profile-avatar" id="profile-preview" alt="Foto de perfil">
 <span class="profile-avatar-placeholder" id="profile-preview-fallback" aria-hidden="true">J</span>
+<span class="profile-photo-pencil" aria-hidden="true">✎</span>
+</button>
 <div class="profile-summary-copy">
 <strong id="profile-summary-name">Administrador</strong>
 <span class="profile-role" id="profile-role">Administrador</span>
+<small class="profile-photo-hint">Pulsa el lápiz para cambiar la foto</small>
 </div>
 </div>
 <nav class="profile-tabs" role="tablist" aria-label="Opciones de perfil">
 <button type="button" class="profile-tab active" id="profile-account-tab" role="tab" aria-controls="profile-account-section" aria-selected="true" data-profile-tab="account">Mi perfil</button>
 <button type="button" class="profile-tab" id="profile-admin-tab" role="tab" aria-controls="admin-management" aria-selected="false" data-profile-tab="admins" hidden>Administrar perfiles</button>
-<button type="button" class="profile-tab" id="profile-security-tab" role="tab" aria-controls="profile-security-section" aria-selected="false" data-profile-tab="security">Seguridad</button>
 </nav>
 <section class="profile-section" id="profile-account-section" role="tabpanel" aria-labelledby="profile-account-tab" data-profile-section="account">
 <form class="profile-form" id="profile-form">
-<div class="profile-row">
-<label>Foto de perfil<input id="profile-photo" type="file" accept="image/*" capture="user">
-</label>
-</div>
+<input id="profile-photo" type="file" accept="image/*" capture="user" hidden aria-label="Seleccionar foto de perfil">
 <label>Nombre<input id="profile-name" name="profileName" autocomplete="name" maxlength="80" required>
 </label>
 <button class="btn" id="profile-save" type="submit">Guardar perfil</button>
@@ -432,23 +432,17 @@
 <div class="admin-profiles" id="admin-profiles" aria-live="polite">
 <p class="profile-note">Cargando perfiles…</p>
 </div>
+<section class="admin-editor" id="admin-editor" aria-labelledby="admin-editor-title" hidden>
+<div class="admin-editor-head"><div><span class="profile-kicker">PERMISOS DE ACCESO</span><h4 id="admin-editor-title">Editar administrador</h4><p class="profile-note" id="admin-editor-email"></p></div></div>
+<form id="admin-permissions-form" class="profile-form">
+<fieldset class="permissions-fieldset"><legend>Secciones de la barra lateral</legend><p class="profile-note">Activa solo las secciones que esta cuenta debe usar. El Resumen siempre permanece disponible.</p><div class="permissions-grid" id="admin-permissions-grid"></div></fieldset>
+<div class="admin-editor-actions"><button type="button" class="btn light" id="admin-password-reset">Enviar enlace para cambiar clave</button><button type="button" class="btn danger" id="admin-editor-revoke">Revocar acceso</button><span class="admin-editor-spacer"></span><button type="button" class="btn light" id="admin-editor-cancel">Cancelar</button><button class="btn" type="submit" id="admin-permissions-save">Guardar permisos</button></div>
+</form>
+</section>
 <form class="profile-form" id="admin-form">
 <label>Correo de una cuenta JBiker<input id="admin-email" name="adminEmail" type="email" autocomplete="off" required>
 </label>
 <button class="btn light" id="admin-add" type="submit">Autorizar perfil</button>
-</form>
-</section>
-<section class="profile-section" id="profile-security-section" role="tabpanel" aria-labelledby="profile-security-tab" data-profile-section="security" hidden>
-<h3>Seguridad</h3>
-<p class="profile-note">Actualiza la contraseña de esta cuenta administradora.</p>
-<form class="profile-form" id="password-form">
-<label>Contraseña actual<input name="currentPassword" type="password" autocomplete="current-password" required>
-</label>
-<label>Nueva contraseña<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required>
-</label>
-<label>Confirmar nueva contraseña<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required>
-</label>
-<button class="btn light" id="password-save" type="submit">Actualizar contraseña</button>
 </form>
 </section>
 <p class="profile-message" id="profile-message" role="status">
@@ -467,7 +461,7 @@
 </div>
 <div class="toast" id="toast">
 </div>
-<script defer src="./app.js?v=3">
+<script defer src="./app.js?v=4">
 </script>
 <script defer src="./quotes.js?v=2">
 </script>
@@ -479,7 +473,7 @@
 </script>
 <script defer src="./neon-config.js?v=4">
 </script>
-<script type="module" src="./cloud-sync.js?v=9">
+<script type="module" src="./cloud-sync.js?v=10">
 </script>
 <script defer src="./pwa.js?v=1">
 </script>

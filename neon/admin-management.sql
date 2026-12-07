@@ -1,5 +1,7 @@
 -- Copyright © 2026 Jhon Zarate · Desarrollador principal.
 -- Adds principal-only profile listing, authorization, and access revocation.
+alter table public.app_admins add column if not exists permissions jsonb not null default '{"inicio":true,"motos":true,"ordenes":true,"tablero":true,"repuestos":true,"cotizaciones":true,"agenda":true,"historial":true,"finanzas":true}'::jsonb;
+
 create or replace function public.jbiker_principal_id()
 returns text
 language sql
@@ -53,13 +55,15 @@ $$;
 revoke all on function public.jbiker_add_admin(text) from public;
 grant execute on function public.jbiker_add_admin(text) to authenticated;
 
-create or replace function public.jbiker_list_admins()
+drop function if exists public.jbiker_list_admins();
+create function public.jbiker_list_admins()
 returns table (
   user_id text,
   email text,
   display_name text,
   profile_image text,
-  role text
+  role text,
+  permissions jsonb
 )
 language plpgsql
 security definer
@@ -71,7 +75,7 @@ begin
   end if;
 
   return query
-    select a.user_id, u.email, u.name, u.image, a.role
+    select a.user_id, u.email, u.name, u.image, a.role, a.permissions
     from public.app_admins a
     join neon_auth."user" u on u.id::text = a.user_id
     order by case when a.role = 'principal' then 0 else 1 end, lower(u.name), lower(u.email);
@@ -108,3 +112,74 @@ $$;
 revoke all on function public.jbiker_revoke_admin(text) from public;
 grant execute on function public.jbiker_revoke_admin(text) to authenticated;
 
+create or replace function public.jbiker_set_admin_permissions(admin_user_id text, permission_map jsonb)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  allowed_keys text[] := array['inicio','motos','ordenes','tablero','repuestos','cotizaciones','agenda','historial','finanzas'];
+begin
+  if not public.is_jbiker_principal() then
+    raise exception 'Solo el administrador principal puede modificar permisos.';
+  end if;
+  if admin_user_id is null or admin_user_id = public.jbiker_principal_id() then
+    raise exception 'No se pueden modificar los permisos del administrador principal.';
+  end if;
+  if permission_map is null
+     or jsonb_typeof(permission_map) is distinct from 'object'
+     or not (permission_map ?& allowed_keys)
+     or permission_map ->> 'inicio' is distinct from 'true'
+     or exists (select 1 from jsonb_object_keys(permission_map) as item(key) where key <> all(allowed_keys))
+     or exists (select 1 from jsonb_each(permission_map) as item(key, value) where jsonb_typeof(value) <> 'boolean') then
+    raise exception 'El mapa de permisos no es válido. El Resumen debe permanecer habilitado.';
+  end if;
+
+  update public.app_admins
+  set permissions = permission_map
+  where user_id = admin_user_id and role = 'admin';
+  if not found then
+    raise exception 'No existe un perfil administrador con ese identificador.';
+  end if;
+  return true;
+end;
+$$;
+revoke all on function public.jbiker_set_admin_permissions(text, jsonb) from public;
+grant execute on function public.jbiker_set_admin_permissions(text, jsonb) to authenticated;
+
+create or replace function public.jbiker_get_my_permissions()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  user_permissions jsonb;
+begin
+  if not public.is_jbiker_admin() then
+    raise exception 'La cuenta no está autorizada para JBiker.';
+  end if;
+  if public.is_jbiker_principal() then
+    return '{"inicio":true,"motos":true,"ordenes":true,"tablero":true,"repuestos":true,"cotizaciones":true,"agenda":true,"historial":true,"finanzas":true}'::jsonb;
+  end if;
+
+  select a.permissions into user_permissions
+  from public.app_admins a
+  where a.user_id in (
+    (select auth.user_id()),
+    (select auth.jwt() ->> 'sub'),
+    (select auth.jwt() ->> 'userId'),
+    (select auth.jwt() ->> 'user_id')
+  ) or exists (
+    select 1 from neon_auth."user" u
+    where u.id::text = a.user_id and lower(u.email) = lower((select auth.jwt() ->> 'email'))
+  )
+  limit 1;
+
+  return coalesce(user_permissions, '{"inicio":true,"motos":true,"ordenes":true,"tablero":true,"repuestos":true,"cotizaciones":true,"agenda":true,"historial":true,"finanzas":true}'::jsonb);
+end;
+$$;
+revoke all on function public.jbiker_get_my_permissions() from public;
+grant execute on function public.jbiker_get_my_permissions() to authenticated;

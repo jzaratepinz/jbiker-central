@@ -2,7 +2,7 @@
 
 **Copyright © 2026 Jhon Zarate · Desarrollador principal.** Todos los derechos reservados.
 
-Esta guía explica qué contiene cada archivo, qué hace cada función y qué significa cada selector CSS. Las pantallas y acciones se definen en `index.html`; los estilos están en `styles.css`; la lógica está repartida en archivos JavaScript separados por función.
+Esta guía explica qué contiene cada archivo, qué hace cada función y qué significa cada selector CSS. Las pantallas y acciones se definen en `index.html`; los estilos base están en `styles.css` y la capa visual de marca en `jbiker-theme.css`; la lógica está repartida en archivos JavaScript separados por función.
 
 ## Archivos
 
@@ -17,7 +17,7 @@ Esta guía explica qué contiene cada archivo, qué hace cada función y qué si
 | `moto-card.js` | Alta/edición de motos, validación de placa duplicada, lectura asistida OCR/PDF417 y trabajos adicionales de cotización. |
 | `workflow.js` | Recepción, checklist, fotos, firma, cotización desde orden, diagnóstico, consumo de repuestos, temporizador, estados, pago y entrega. |
 | `operations.js` | Agenda, historial, recordatorios, tablero, gastos, compras, caja, exportación y respaldo. |
-| `cloud-sync.js` | Inicio/cierre de sesión, validación de administrador, sincronización Neon, perfil, foto, recuperación de contraseña y gestión de accesos de la cuenta principal. |
+| `cloud-sync.js` | Inicio/cierre de sesión, validación de administrador, sincronización Neon, perfil con avatar editable, permisos por sección y gestión de accesos de la cuenta principal. |
 | `neon-config.js` | URLs públicas de Neon Auth y Data API. No contiene contraseña de base de datos. |
 | `pwa.js` | Botón de instalación y registro del service worker. |
 | `ui-controls.js` | Menú móvil, logo de regreso al resumen, Escape y cierre al tocar el fondo del modal. |
@@ -87,14 +87,16 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | `#auth-back-to-signin` | `cloud-sync.js` | Vuelve al formulario de inicio sin solicitar un enlace. |
 | `#reset-password-form` | `cloud-sync.js` | Recibe el token del enlace, valida y guarda la nueva contraseña en Neon Auth. |
 | `#profile-open`, `#profile-close` | `cloud-sync.js` | Abre/cierra el panel de perfil. |
-| `[data-profile-tab]`, `[data-profile-section]` | `cloud-sync.js` | Cambia entre Mi perfil, Administrar perfiles (solo administrador principal) y Seguridad. |
+| `[data-profile-tab]`, `[data-profile-section]` | `cloud-sync.js` | Cambia entre Mi perfil y Administrar perfiles (solo administrador principal). |
 | `#profile-admin-tab` | `cloud-sync.js` | Muestra la administración de perfiles únicamente a la cuenta principal. |
-| `#profile-save` | `cloud-sync.js` | Guarda nombre y foto de perfil en Neon Auth. |
+| `#profile-photo-pick`, `#profile-photo` | `cloud-sync.js` | El lápiz del avatar abre el selector de imagen; la foto se reduce y se prepara antes de guardarla. |
+| `#profile-save` | `cloud-sync.js` | Guarda el nombre y la foto del perfil en Neon Auth. |
 | `#admin-profiles` | `cloud-sync.js` | Muestra perfiles autorizados con nombre, correo, rol y foto; solo se carga para el administrador principal. |
-| `.admin-profile-reset` | `cloud-sync.js` | Envía al correo del administrador seleccionado un enlace individual para que cambie su propia contraseña. |
-| `.admin-profile-revoke` | `cloud-sync.js` | Revoca el acceso JBiker del perfil elegido; no elimina su cuenta Neon y requiere confirmación. |
+| `.admin-profile-edit` | `cloud-sync.js` | Abre con el lápiz la edición de permisos del usuario seleccionado. |
+| `#admin-permissions-form`, `#admin-permissions-grid` | `cloud-sync.js` | Activa o desactiva cada sección de la barra lateral y guarda el mapa en Neon; Resumen siempre queda activo. |
+| `#admin-password-reset` | `cloud-sync.js` | Envía al correo del administrador seleccionado un enlace individual para que cambie su clave. |
+| `#admin-editor-revoke` | `cloud-sync.js` | Revoca el acceso JBiker del perfil elegido; no elimina su cuenta Neon y pide confirmación. |
 | `#admin-add` | `cloud-sync.js` | Autoriza una cuenta existente mediante la función de base de datos, solo si la sesión tiene rol principal. |
-| `#password-save` | `cloud-sync.js` | Verifica la contraseña actual y actualiza la nueva; cierra otras sesiones. |
 | `#cloud-signout` | `cloud-sync.js` | Espera las escrituras pendientes y cierra la sesión. |
 | `#cancel` | Módulo del formulario abierto | Cierra el formulario sin guardar. |
 | `#clear-signature` | `workflow.js` | Borra el dibujo de firma antes de crear la recepción. |
@@ -107,8 +109,8 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 |---|---|---|
 | Acceso (`#auth-form`) | Correo, contraseña (mínimo 8). En modo solicitud, nombre. | Recuperación: correo válido; cambio desde enlace: token activo, contraseña nueva y confirmación (8–128 caracteres). La solicitud de cuenta no otorga acceso automáticamente. |
 | Perfil (`#profile-form`) | Nombre. | Foto de perfil; se reduce en el dispositivo antes de guardarse. |
-| Administración de perfiles (`#admin-form`) | Correo de cuenta Neon ya creada para autorizarla. | Solo la cuenta principal consulta la lista, autoriza, envía enlaces de cambio de contraseña y revoca perfiles administradores. |
-| Cambio de contraseña (`#password-form`) | Contraseña actual, nueva y confirmación; mínimo 8 caracteres. | La confirmación debe coincidir. |
+| Administración de perfiles (`#admin-form`) | Correo de cuenta Neon ya creada para autorizarla. | La cuenta principal consulta perfiles, edita permisos de barra lateral, envía enlaces de cambio de clave y revoca acceso. |
+| Permisos (`#admin-permissions-form`) | Sección Resumen siempre activa. | Se guardan los accesos de Motos, Órdenes, Tablero, Repuestos, Cotizaciones, Agenda, Historial y Caja. Se aplican cuando el otro administrador vuelva a iniciar sesión. |
 | Moto (`openMotoForm`) | Propietario, teléfono, placa, marca, línea, año modelo. | Cilindraje, color, clase, servicio, combustible, capacidad, motor y VIN/chasis; OCR solo propone valores. |
 | Repuesto (`openForm`) | Nombre, referencia, aplicación y precio; al crear, existencias iniciales. | En edición no se modifica stock: usar ajuste para guardar movimiento. |
 | Cotización (`openForm("cotizacion")`) | Moto, cliente, concepto, cantidad y valor unitario; total mayor a cero. | Teléfono, nota y plantilla de servicio. |
@@ -138,7 +140,7 @@ Las funciones privadas se nombran aquí para que sus referencias puedan buscarse
 | `ui-controls.js` | manejadores de clic en fondo, Escape, `#menu-toggle`, `.nav` y `#home-logo` | Cierra ventanas y controla navegación móvil. |
 | `service-worker.js` | manejadores `install`, `activate`, `fetch` | Precachea la carcasa, elimina cachés anteriores y entrega archivos offline. |
 
-La gestión de perfiles necesita aplicar `neon/admin-management.sql` en Neon. Esta migración agrega la lista de perfiles y la revocación de acceso; solo el rol principal puede invocar esas funciones. La aplicación no ejecuta migraciones SQL desde el navegador. Para cambiar la contraseña de otra persona, la cuenta principal envía un enlace de recuperación al correo de ese perfil; la persona define su propia clave.
+La gestión de perfiles necesita aplicar `neon/admin-management.sql` en Neon. La migración agrega la lista de perfiles, permisos por sección y revocación de acceso; solo el rol principal puede guardar esos cambios. Los permisos se cargan al iniciar sesión y el Resumen siempre permanece disponible. Para cambiar la clave de otra persona, la cuenta principal envía un enlace de recuperación al correo de ese perfil; la persona define su propia clave.
 
 ## Selectores CSS
 
@@ -341,6 +343,15 @@ Cada fila de la referencia generada al final incluye el selector exacto y las pr
 | `.profile-tab.active` | Resalta el panel de perfil seleccionado. Propiedades: `background, border-color, box-shadow, color`. |
 | `.profile-section` | Contenido de cada pestaña del perfil. Propiedades: `min-height`. |
 | `.profile-section[hidden]` | Oculta los paneles de perfil que no están seleccionados. Propiedades: `display`. |
+| `.profile-photo-picker` | Botón circular sobre el avatar que abre el selector de fotografía. Propiedades: `background, border, border-radius, cursor, display, flex, height, overflow, place-items, position, width`. |
+| `.profile-photo-pencil` | Insignia de lápiz superpuesta al avatar. Propiedades: `background, border, border-radius, bottom, color, display, height, place-items, position, right, width`. |
+| `.admin-profile-card` | Tarjeta de cuenta con correo, rol, accesos permitidos y lápiz. Propiedades: `align-items, background, border, border-radius, display, gap, grid-template-columns, padding`. |
+| `.admin-profile-edit` | Lápiz que abre permisos y cambio de clave del usuario seleccionado. Propiedades: `border-radius, display, font-size, grid-column, grid-row, height, min-width, padding, place-items, width`. |
+| `.admin-editor` | Editor desplegable de permisos del perfil seleccionado. Propiedades: `background, border, border-radius, display, gap, padding`. |
+| `.permissions-fieldset` | Agrupa controles de acceso para la barra lateral. Propiedades: `border, border-radius, display, gap, margin, min-width, padding`. |
+| `.permissions-grid` | Acomoda las casillas de permiso en columnas responsive. Propiedades: `display, gap, grid-template-columns`. |
+| `.permission-item` | Casilla redondeada para activar una sección. Propiedades: `align-items, background, border, border-radius, color, cursor, display, gap, min-height, padding`. |
+| `.admin-editor-actions` | Acciones de guardar, cambiar clave, cancelar y revocar acceso. Propiedades: `align-items, display, flex-wrap, gap`. |
 | `.quote` | Cotización, edición de conceptos y salida PDF. Propiedades: `min-width, overflow-wrap, padding`. |
 | `.quote .text-button` | Cotización, edición de conceptos y salida PDF. Propiedades: `background, border, font-size, margin, min-height, padding`. |
 | `.quote h3` | Cotización, edición de conceptos y salida PDF. Propiedades: `font-size, margin`. |

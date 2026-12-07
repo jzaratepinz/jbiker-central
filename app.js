@@ -103,6 +103,11 @@ function renderTables() {
 function go(view) {
   const labels = { inicio: "Resumen", motos: "Motos", ordenes: "Órdenes", tablero: "Tablero", repuestos: "Repuestos", cotizaciones: "Cotizaciones", agenda: "Agenda", historial: "Historial", finanzas: "Finanzas" };
   if (!labels[view]) return;
+  const permissions = window.JBIKER_PERMISSIONS;
+  if (permissions && permissions[view] !== true) {
+    window.notify?.("Tu perfil no tiene permiso para abrir esta sección.");
+    return;
+  }
   document.querySelectorAll(".view").forEach((section) => section.classList.toggle("active", section.id === `v-${view}`));
   document.querySelectorAll(".nav button").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   document.getElementById("crumb").textContent = labels[view];

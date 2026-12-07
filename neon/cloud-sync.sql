@@ -4,8 +4,10 @@
 
 create table if not exists public.app_admins (
   user_id text primary key,
-  role text not null default 'admin' check (role in ('principal', 'admin'))
+  role text not null default 'admin' check (role in ('principal', 'admin')),
+  permissions jsonb not null default '{"inicio":true,"motos":true,"ordenes":true,"tablero":true,"repuestos":true,"cotizaciones":true,"agenda":true,"historial":true,"finanzas":true}'::jsonb
 );
+alter table public.app_admins add column if not exists permissions jsonb not null default '{"inicio":true,"motos":true,"ordenes":true,"tablero":true,"repuestos":true,"cotizaciones":true,"agenda":true,"historial":true,"finanzas":true}'::jsonb;
 create unique index if not exists app_admins_single_principal
   on public.app_admins (role) where role = 'principal';
 alter table public.app_admins enable row level security;
@@ -86,4 +88,3 @@ begin
     execute format('alter table public.%I enable row level security', table_name);
   end loop;
 end $$;
-

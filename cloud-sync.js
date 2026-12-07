@@ -23,11 +23,14 @@ const accountLabel = document.getElementById("cloud-account");
 const profileOpen = document.getElementById("profile-open");
 const profilePanel = document.getElementById("profile-panel");
 const profileForm = document.getElementById("profile-form");
-const passwordForm = document.getElementById("password-form");
 const profileMessage = document.getElementById("profile-message");
 const adminForm = document.getElementById("admin-form");
-const adminManagement = document.getElementById("admin-management");
 const adminProfiles = document.getElementById("admin-profiles");
+const adminEditor = document.getElementById("admin-editor");
+const adminPermissionsForm = document.getElementById("admin-permissions-form");
+const adminPermissionsGrid = document.getElementById("admin-permissions-grid");
+const profilePhotoInput = document.getElementById("profile-photo");
+const adminPasswordReset = document.getElementById("admin-password-reset");
 const profileAdminTab = document.getElementById("profile-admin-tab");
 const profileTabs = [...document.querySelectorAll("[data-profile-tab]")];
 const profileSections = [...document.querySelectorAll("[data-profile-section]")];
@@ -41,7 +44,14 @@ let saveTimer = 0;
 let writeQueue = Promise.resolve();
 let profileImage = "";
 let isPrincipalAdmin = false;
+let editingAdminProfile = null;
 let passwordResetToken = new URLSearchParams(window.location.search).get("token") || "";
+const PERMISSION_VIEWS = [
+  ["inicio", "Resumen"], ["motos", "Motos"], ["ordenes", "Órdenes"],
+  ["tablero", "Tablero"], ["repuestos", "Repuestos"], ["cotizaciones", "Cotizaciones"],
+  ["agenda", "Agenda"], ["historial", "Historial"], ["finanzas", "Caja"],
+];
+const ALL_VIEW_PERMISSIONS = Object.fromEntries(PERMISSION_VIEWS.map(([key]) => [key, true]));
 
 function status(message, isError = false) {
   statusText.textContent = message;
@@ -96,6 +106,17 @@ function setProfile(user) {
   previewFallback.hidden = Boolean(profileImage);
 }
 
+/** Applies the account's sidebar permissions and always keeps the summary available. */
+function applyViewPermissions(permissions) {
+  const normalized = { ...ALL_VIEW_PERMISSIONS, ...(permissions && typeof permissions === "object" ? permissions : {}), inicio: true };
+  window.JBIKER_PERMISSIONS = normalized;
+  document.querySelectorAll(".nav [data-view]").forEach((button) => {
+    button.hidden = normalized[button.dataset.view] !== true;
+  });
+  const activeView = document.querySelector(".view.active")?.id.replace("v-", "");
+  if (activeView && normalized[activeView] !== true) window.go("inicio");
+}
+
 /** Selects a profile panel tab and loads its restricted admin list on demand. */
 function activateProfileTab(tabName) {
   const selected = tabName === "admins" && !isPrincipalAdmin ? "account" : tabName;
@@ -125,6 +146,8 @@ function showGate() {
   currentUser = null;
   isPrincipalAdmin = false;
   cloudReady = false;
+  window.JBIKER_PERMISSIONS = null;
+  document.querySelectorAll(".nav [data-view]").forEach((button) => { button.hidden = false; });
   shell.hidden = true;
   gate.hidden = false;
   profilePanel.hidden = true;
@@ -218,11 +241,30 @@ async function enterSession(user) {
   isPrincipalAdmin = isPrincipal === true;
   profileAdminTab.hidden = !isPrincipalAdmin;
   activateProfileTab("account");
+  let permissions = ALL_VIEW_PERMISSIONS;
+  let needsPermissionsMigration = false;
+  if (!isPrincipalAdmin) {
+    const result = await client.rpc("jbiker_get_my_permissions");
+    if (result.error) {
+      if (/jbiker_get_my_permissions|schema cache|function.*does not exist/i.test(result.error.message || "")) {
+        needsPermissionsMigration = true;
+      } else {
+        throw result.error;
+      }
+    } else {
+      permissions = result.data;
+    }
+  }
+  applyViewPermissions(permissions);
   const { data: ownerId, error: ownerError } = await client.rpc("jbiker_principal_id");
   if (ownerError) throw ownerError;
   if (typeof ownerId !== "string" || !ownerId) throw new Error("No se encontró el administrador principal del taller.");
   workspaceUserId = ownerId;
   await loadUserData(user);
+  if (needsPermissionsMigration) {
+    setCloudStatus("Permisos pendientes de configurar", "error");
+    window.notify?.("Aplica neon/admin-management.sql para activar los permisos por administrador.");
+  }
 }
 
 form.addEventListener("submit", async (event) => {
@@ -411,7 +453,9 @@ profilePanel.addEventListener("click", (event) => {
   if (event.target === profilePanel) profilePanel.hidden = true;
 });
 
-document.getElementById("profile-photo").addEventListener("change", async (event) => {
+document.getElementById("profile-photo-pick").addEventListener("click", () => profilePhotoInput.click());
+
+profilePhotoInput.addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
   if (!file.type.startsWith("image/")) {
@@ -438,6 +482,41 @@ document.getElementById("profile-photo").addEventListener("change", async (event
     profileMessage.dataset.error = "true";
   }
 });
+
+/** Reads the stored permission object, accepting JSON text from older API responses. */
+function normalizedAdminPermissions(value) {
+  let source = value;
+  if (typeof source === "string") {
+    try { source = JSON.parse(source); } catch { source = {}; }
+  }
+  return { ...ALL_VIEW_PERMISSIONS, ...(source && typeof source === "object" ? source : {}), inicio: true };
+}
+
+/** Opens the selected administrator's permission editor. */
+function openAdminEditor(profile) {
+  if (!isPrincipalAdmin || profile.role === "principal") return;
+  editingAdminProfile = profile;
+  document.getElementById("admin-editor-title").textContent = `Permisos de ${profile.display_name || "este administrador"}`;
+  document.getElementById("admin-editor-email").textContent = profile.email || "Correo no disponible";
+  const permissions = normalizedAdminPermissions(profile.permissions);
+  adminPermissionsGrid.replaceChildren();
+  PERMISSION_VIEWS.forEach(([key, label]) => {
+    const item = document.createElement("label");
+    item.className = "permission-item";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.name = "adminPermission";
+    input.value = key;
+    input.checked = permissions[key] === true;
+    input.disabled = key === "inicio";
+    const text = document.createElement("span");
+    text.textContent = label;
+    item.append(input, text);
+    adminPermissionsGrid.append(item);
+  });
+  adminEditor.hidden = false;
+  adminEditor.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
 
 /** Loads account profiles visible to the principal and builds the list without HTML injection. */
 async function loadAdminProfiles() {
@@ -471,14 +550,16 @@ async function loadAdminProfiles() {
   data.forEach((profile) => {
     const card = document.createElement("article");
     card.className = "admin-profile-card";
-    const avatar = document.createElement("img");
+    const avatar = document.createElement("div");
     avatar.className = "admin-profile-avatar";
-    avatar.alt = "";
     const image = String(profile.profile_image || "");
     if (/^data:image\/(?:jpeg|png|webp);base64,/i.test(image) || /^https:\/\//i.test(image)) {
-      avatar.src = image;
+      const photo = document.createElement("img");
+      photo.src = image;
+      photo.alt = "";
+      avatar.append(photo);
     } else {
-      avatar.hidden = true;
+      avatar.textContent = String(profile.display_name || profile.email || "J").trim().charAt(0).toUpperCase();
     }
 
     const details = document.createElement("div");
@@ -490,25 +571,24 @@ async function loadAdminProfiles() {
     const role = document.createElement("span");
     role.className = "admin-profile-role";
     role.textContent = profile.role === "principal" ? "Administrador principal" : "Administrador";
-    details.append(name, email, role);
+    const permissions = normalizedAdminPermissions(profile.permissions);
+    const access = document.createElement("span");
+    const accessCount = PERMISSION_VIEWS.filter(([key]) => key !== "inicio" && permissions[key] === true).length;
+    access.textContent = profile.role === "principal" ? "Acceso completo" : `${accessCount} secciones habilitadas`;
+    details.append(name, email, role, access);
     card.append(avatar, details);
 
     if (profile.role !== "principal") {
       const actions = document.createElement("div");
       actions.className = "admin-profile-actions";
-      const reset = document.createElement("button");
-      reset.type = "button";
-      reset.className = "btn light admin-profile-reset";
-      reset.textContent = "Enviar enlace de contraseña";
-      reset.setAttribute("aria-label", `Enviar enlace para cambiar la contraseña de ${profile.display_name || profile.email || "este perfil"}`);
-      reset.addEventListener("click", () => sendAdminPasswordReset(profile, reset));
-      const revoke = document.createElement("button");
-      revoke.type = "button";
-      revoke.className = "btn danger admin-profile-revoke";
-      revoke.textContent = "Revocar acceso";
-      revoke.setAttribute("aria-label", `Revocar acceso a ${profile.display_name || profile.email || "este perfil"}`);
-      revoke.addEventListener("click", () => revokeAdminProfile(profile));
-      actions.append(reset, revoke);
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "btn light admin-profile-edit";
+      edit.textContent = "✎";
+      edit.title = "Editar permisos y acceso";
+      edit.setAttribute("aria-label", `Editar permisos de ${profile.display_name || profile.email || "este administrador"}`);
+      edit.addEventListener("click", () => openAdminEditor(profile));
+      actions.append(edit);
       card.append(actions);
     }
     adminProfiles.append(card);
@@ -554,12 +634,61 @@ async function revokeAdminProfile(profile) {
     }
     if (data !== true) throw new Error("No se pudo confirmar el cambio de acceso.");
     profileMessage.textContent = `Se revocó el acceso de ${label}.`;
+    editingAdminProfile = null;
+    adminEditor.hidden = true;
     await loadAdminProfiles();
   } catch (error) {
     profileMessage.textContent = error.message || "No se pudo revocar el acceso.";
     profileMessage.dataset.error = "true";
   }
 }
+
+/** Saves the principal's per-section permissions for the selected administrator. */
+adminPermissionsForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!isPrincipalAdmin || !editingAdminProfile) return;
+  const button = document.getElementById("admin-permissions-save");
+  const permissionMap = Object.fromEntries(PERMISSION_VIEWS.map(([key]) => [
+    key,
+    key === "inicio" || Boolean(adminPermissionsForm.querySelector(`[name="adminPermission"][value="${key}"]`)?.checked),
+  ]));
+  button.disabled = true;
+  profileMessage.textContent = "Guardando permisos…";
+  profileMessage.dataset.error = "false";
+  try {
+    const { data, error } = await client.rpc("jbiker_set_admin_permissions", {
+      admin_user_id: editingAdminProfile.user_id,
+      permission_map: permissionMap,
+    });
+    if (error) {
+      if (/jbiker_set_admin_permissions|schema cache|function.*does not exist/i.test(error.message || "")) {
+        throw new Error("Falta aplicar neon/admin-management.sql en Neon para guardar permisos por perfil.");
+      }
+      throw error;
+    }
+    if (data !== true) throw new Error("No se pudo confirmar la actualización de permisos.");
+    editingAdminProfile.permissions = permissionMap;
+    profileMessage.textContent = "Permisos guardados. Se aplicarán cuando el administrador vuelva a ingresar.";
+    adminEditor.hidden = true;
+    await loadAdminProfiles();
+  } catch (error) {
+    profileMessage.textContent = error.message || "No se pudieron guardar los permisos.";
+    profileMessage.dataset.error = "true";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("admin-editor-cancel").addEventListener("click", () => {
+  editingAdminProfile = null;
+  adminEditor.hidden = true;
+});
+adminPasswordReset.addEventListener("click", () => {
+  if (editingAdminProfile) sendAdminPasswordReset(editingAdminProfile, adminPasswordReset);
+});
+document.getElementById("admin-editor-revoke").addEventListener("click", () => {
+  if (editingAdminProfile) revokeAdminProfile(editingAdminProfile);
+});
 
 profileForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -609,33 +738,6 @@ adminForm.addEventListener("submit", async (event) => {
     await loadAdminProfiles();
   } catch (error) {
     profileMessage.textContent = error.message || "No se pudo autorizar esa cuenta.";
-    profileMessage.dataset.error = "true";
-  } finally {
-    button.disabled = false;
-  }
-});
-
-passwordForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const values = new FormData(passwordForm);
-  const currentPassword = String(values.get("currentPassword") || "");
-  const newPassword = String(values.get("newPassword") || "");
-  if (newPassword !== String(values.get("confirmPassword") || "")) {
-    profileMessage.textContent = "La confirmación no coincide con la nueva contraseña.";
-    profileMessage.dataset.error = "true";
-    return;
-  }
-  const button = document.getElementById("password-save");
-  button.disabled = true;
-  profileMessage.textContent = "Actualizando contraseña…";
-  profileMessage.dataset.error = "false";
-  try {
-    const result = await client.auth.changePassword({ currentPassword, newPassword, revokeOtherSessions: true });
-    if (result.error) throw result.error;
-    passwordForm.reset();
-    profileMessage.textContent = "Contraseña actualizada. Se cerrarán las demás sesiones.";
-  } catch (error) {
-    profileMessage.textContent = error.message || "No se pudo actualizar la contraseña.";
     profileMessage.dataset.error = "true";
   } finally {
     button.disabled = false;
