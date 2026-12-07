@@ -130,6 +130,50 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
    assert.deepEqual(profilePage.errors,[]); await profilePage.close();
    console.log("Selector de archivo → vista previa → guardar foto",useWebkit?"WebKit":"Chromium",width,"OK");
   }
+  for(const width of [320,390,430,1330]) {
+   reset(); const receiving=await pageFor(width,width<=700?640:850);
+   if(width<=700) await receiving.locator(".mobile-quick [data-receive]").click();
+   else await receiving.locator("#v-inicio [data-receive]").click();
+   const controls=receiving.locator(".intake-checklist select");
+   assert.equal(await controls.count(),7);
+   const overlaps=await receiving.evaluate(() => {
+    const grid=document.querySelector(".intake-checklist");
+    const outer=grid.getBoundingClientRect(), rects=[...grid.querySelectorAll("select")].map(e=>e.getBoundingClientRect());
+    return rects.flatMap((a,i)=>{
+      const failures=[];
+      if (a.left<outer.left-1 || a.right>outer.right+1 || a.height<44) failures.push("control "+i+" fuera del ancho o demasiado bajo");
+      if (rects.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)) failures.push("control "+i+" se cruza con otro");
+      return failures;
+    });
+   });
+   assert.deepEqual(overlaps,[],width+"px");
+   if(width<=700){
+     assert(await receiving.evaluate(()=>{const g=getComputedStyle(document.querySelector(".intake-checklist"));return g.gridTemplateColumns.trim().split(/\s+/).length===1;}));
+   }
+   for(let i=0;i<7;i++){
+     const field=controls.nth(i);
+     await field.scrollIntoViewIfNeeded();
+     let unobscured=await field.evaluate(e=>{const b=e.getBoundingClientRect();return document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)===e;});
+     if(!unobscured){
+       await field.evaluate(e=>e.scrollIntoView({block:"center",behavior:"instant"}));
+       unobscured=await field.evaluate(e=>{const b=e.getBoundingClientRect();return document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)===e;});
+     }
+     assert(unobscured,"El control de inspección "+i+" queda debajo de otro elemento");
+     await field.selectOption({index:i%3});
+     assert.match(await field.inputValue(),/: (Sin novedad|Observación|Requiere atención)$/);
+   }
+   await receiving.locator("#receive-bike").selectOption("m1");
+   await receiving.locator("#receive-reason").fill("Inspección de prueba");
+   await receiving.locator('[name="aceptacion"]').check();
+   await receiving.getByRole("button",{name:"Crear recepción"}).click();
+   await receiving.locator("#bg").waitFor({state:"hidden"});
+   const stored=(await snapshot(receiving)).ordenes.at(-1).checklist;
+   assert.equal(stored.length,7);
+   assert.equal(stored[1],"Luces y direccionales: Observación");
+   assert.deepEqual(receiving.errors,[]);
+   await receiving.close();
+   console.log("Inspección sin cruces, 7 controles y guardado",width,"OK");
+  }
   if(process.env.JBIKER_HEADER_ONLY==="1")return;
   for(const width of [320,390,1330]){
    reset();const page=await pageFor(width);

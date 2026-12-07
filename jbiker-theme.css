@@ -339,3 +339,15 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand-orange); b
   .workshop-header #cloud-signout { display: inline-flex !important; flex: none; }
   .workshop-header #menu-toggle { display: none; }
 }
+
+/* Intake inspection: keep native selects inside their own touch targets. */
+.modal form.intake-form .field, .intake-form .intake-checklist { min-width: 0; }
+.intake-form .intake-checklist { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.intake-form .intake-check { display: grid; min-width: 0; gap: 6px; }
+.intake-form .intake-check span { overflow-wrap: anywhere; font-weight: 650; }
+.intake-form .intake-check select { box-sizing: border-box; display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 44px; font-size: 16px; }
+@media (max-width: 700px) {
+  .intake-form .intake-checklist { grid-template-columns: minmax(0,1fr); }
+  .modal form.intake-form .actions { position: static; z-index: auto; margin: 4px 0 0; }
+  .modal form.intake-form .actions button { flex: 1 1 100%; min-width: 0; }
+}
