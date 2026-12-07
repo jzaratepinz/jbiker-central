@@ -25,15 +25,13 @@
   const $ = (selector, parent = document) => parent.querySelector(selector);
   const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
   const today = () => businessDate();
+  const operationDay=value=>String(value||"").includes("T")&&Number.isFinite(Date.parse(value))?businessDate(new Date(value)):String(value||"").slice(0,10);
   /** Normalizes a Colombian mobile number and opens a prefilled WhatsApp message. */
   function openWhatsApp(phone, message) {
-    const digits = String(phone || "").replace(/\D/g, "");
-    if (digits.length < 10) {
-      notify("Agrega un teléfono válido a la ficha del cliente para abrir WhatsApp.");
-      return;
-    }
-    const destination = digits.startsWith("57") ? digits : digits.length === 10 ? `57${digits}` : digits;
+    const destination=whatsappRecipient(phone);
+    if(!destination){notify("Agrega un teléfono válido para abrir WhatsApp.");return false;}
     window.open(`https://wa.me/${destination}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+    return true;
   }
   const orderById = (id) => data.ordenes?.find((order) => order.id === id);
   const orderTotal = (order) => {
@@ -61,10 +59,17 @@
   /** Formats a local date for input defaults without UTC day shifts. */
   const dateAfter = (days) => businessDate(new Date(), days);
 
+  const isPendingAppointment=status=>["Programada","Confirmada"].includes(status);
+  const appointmentHasOrder=id=>data.ordenes.some(order=>order.citaId===id);
+  function appointmentConflicts(appointment,ignoredId){
+    const mechanic=String(appointment.tecnico||"").trim().toLowerCase();
+    return data.citas.some(item=>item.id!==ignoredId&&isPendingAppointment(item.estado)&&item.fecha===appointment.fecha&&item.hora===appointment.hora
+      &&(Boolean(appointment.motoId)&&item.motoId===appointment.motoId||Boolean(mechanic)&&String(item.tecnico||"").trim().toLowerCase()===mechanic));
+  }
   /** Adds an appointment to the workshop calendar. */
   function appointmentForm(id = "") {
     const existing = id ? data.citas.find(item => item.id === id) : null;
-    if (id && (!existing || ["Atendida", "Cancelada"].includes(existing.estado))) return;
+    if(id&&(!existing||!isPendingAppointment(existing.estado)||appointmentHasOrder(id)))return;
     const bikes = data.motos
       .map((bike) => `<option value="${esc(bike.id)}">${esc(bike.placa)} · ${esc(bike.marca)} ${esc(bike.modelo)}</option>`)
       .join("");
@@ -79,10 +84,7 @@
        <div class="field wide"><label for="appointment-tech">Mecánico asignado</label><input id="appointment-tech" name="tecnico" maxlength="80"></div>`,
       (formData) => {
         const appointment = Object.fromEntries(formData);
-        const sameSlot = data.citas.some(item => item.id !== existing?.id && !["Atendida", "Cancelada"].includes(item.estado)
-          && item.fecha === appointment.fecha && item.hora === appointment.hora
-          && (appointment.motoId && item.motoId === appointment.motoId || appointment.tecnico.trim() && (item.tecnico || "").trim().toLowerCase() === appointment.tecnico.trim().toLowerCase()));
-        if (sameSlot) { notify("Ya hay una cita a esa hora para esa moto o mecánico."); return; }
+        if(appointmentConflicts(appointment,existing?.id)){notify("Ya hay una cita a esa hora para esa moto o mecánico.");return;}
         if (existing) Object.assign(existing, appointment);
         else data.citas.push({ ...appointment, id: crypto.randomUUID(), estado: "Programada", creada: new Date().toISOString() });
         save();
@@ -308,7 +310,8 @@
     host.innerHTML = records.length
       ? records.map((appointment) => {
           const bike = getMoto(appointment.motoId);
-          return `<article class="card ops-card"><div class="ops-card-head"><div><b>${esc(appointment.fecha)} · ${esc(appointment.hora)}</b><h3>${esc(appointment.cliente)}</h3><small>${bike ? `${esc(bike.placa)} · ` : ""}${esc(appointment.motivo)}</small></div><span class="badge ${appointment.estado === "Programada" ? "pending" : ""}">${esc(appointment.estado)}</span></div><div class="ops-card-actions"><small>${esc(appointment.telefono || "Sin teléfono")}${appointment.tecnico ? ` · Mecánico: ${esc(appointment.tecnico)}` : ""}</small><select aria-label="Estado de cita" data-appointment-state="${esc(appointment.id)}"><option ${appointment.estado === "Programada" ? "selected" : ""}>Programada</option><option ${appointment.estado === "Confirmada" ? "selected" : ""}>Confirmada</option><option ${appointment.estado === "Atendida" ? "selected" : ""}>Atendida</option><option ${appointment.estado === "Cancelada" ? "selected" : ""}>Cancelada</option></select>${appointment.estado !== "Atendida" && appointment.estado !== "Cancelada" ? `<button class="btn light" data-reschedule="${esc(appointment.id)}">Reprogramar</button><button class="btn light" data-remind-appointment="${esc(appointment.id)}">Recordar por WhatsApp</button><button class="btn light" data-receive-appointment="${esc(appointment.id)}">Recibir esta moto</button>` : ""}<button class="text-button" data-delete-appointment="${esc(appointment.id)}">Eliminar</button></div></article>`;
+          const linked=appointmentHasOrder(appointment.id);
+          return `<article class="card ops-card"><div class="ops-card-head"><div><b>${esc(appointment.fecha)} · ${esc(appointment.hora)}</b><h3>${esc(appointment.cliente)}</h3><small>${bike ? `${esc(bike.placa)} · ` : ""}${esc(appointment.motivo)}</small></div><span class="badge ${appointment.estado === "Programada" ? "pending" : ""}">${esc(appointment.estado)}</span></div><div class="ops-card-actions"><small>${esc(appointment.telefono || "Sin teléfono")}${appointment.tecnico ? ` · Mecánico: ${esc(appointment.tecnico)}` : ""}</small><select aria-label="Estado de cita" data-appointment-state="${esc(appointment.id)}" ${linked?"disabled":""}><option ${appointment.estado === "Programada" ? "selected" : ""}>Programada</option><option ${appointment.estado === "Confirmada" ? "selected" : ""}>Confirmada</option><option ${appointment.estado === "Atendida" ? "selected" : ""}>Atendida</option><option ${appointment.estado === "Cancelada" ? "selected" : ""}>Cancelada</option></select>${!linked&&isPendingAppointment(appointment.estado)? `<button class="btn light" data-reschedule="${esc(appointment.id)}">Reprogramar</button><button class="btn light" data-remind-appointment="${esc(appointment.id)}">Recordar por WhatsApp</button><button class="btn light" data-receive-appointment="${esc(appointment.id)}">Recibir esta moto</button>` : ""}${linked?'<small>Cita vinculada a una orden</small>':`<button class="text-button" data-delete-appointment="${esc(appointment.id)}">Eliminar</button>`}</div></article>`;
         }).join("")
       : '<div class="card ops-empty">No hay citas. Usa “Agendar cita” para organizar el ingreso de una moto.</div>';
   }
@@ -395,7 +398,7 @@
             ? `<p class="maintenance-note ${due ? "maintenance-due" : ""}"><b>${due ? "Mantenimiento próximo" : "Próximo mantenimiento"}:</b> ${dueKm ? `${esc(dueKm.toLocaleString("es-CO"))} km` : ""}${dueKm && dueDate ? " · " : ""}${dueDate ? esc(date(dueDate)) : ""}</p>`
             : "";
           const serviceRows = orders.length
-            ? orders.map((order) => `<li><b>${esc(date((order.recibido || "").slice(0, 10)))}</b> · ${esc(order.num)} · ${esc(order.estado)}${order.kilometraje !== "" ? ` · ${Number(order.kilometraje).toLocaleString("es-CO")} km` : ""}<br><span>${esc(order.diagnostico || order.motivo || "Sin diagnóstico registrado")}</span>${orderTotal(order) ? ` · ${cash(orderTotal(order))}` : ""}</li>`).join("")
+            ? orders.map((order) => `<li><b>${esc(receivedTime(order)?visitDate.format(receivedTime(order)):"Fecha no registrada")}</b> · ${esc(order.num)} · ${esc(order.estado)}${order.kilometraje != null && order.kilometraje !== "" && Number.isFinite(Number(order.kilometraje)) ? ` · ${Number(order.kilometraje).toLocaleString("es-CO")} km` : ""}<br><span>${esc(order.diagnostico || order.motivo || "Sin diagnóstico registrado")}</span>${orderTotal(order) ? ` · ${cash(orderTotal(order))}` : ""}</li>`).join("")
             : "<li>Aún no tiene órdenes de servicio.</li>";
           const maintenanceAction = due && bike.telefono ? `<button class="btn light" data-maintenance-whatsapp="${esc(bike.id)}">Recordar mantenimiento por WhatsApp</button>` : "";
           return `<details class="card history-card"><summary><b>${esc(bike.placa)} · ${esc(bike.marca)} ${esc(bike.modelo)}</b><small>${esc(bike.cliente)} · ${orders.length} servicios</small></summary><div class="history-content">${reminder}<ul>${serviceRows}</ul><div class="ops-actions">${maintenanceAction}<button class="text-button" data-history-reminder="${esc(bike.id)}">Editar próximo mantenimiento</button></div></div></details>`;
@@ -424,11 +427,10 @@
 
   const financeFilter = { from: "", to: "", type: "all" };
   function financeMovements() {
-    const day = value => String(value || "").includes("T") && Number.isFinite(Date.parse(value)) ? businessDate(new Date(value)) : String(value || "").slice(0, 10);
     return [
-      ...data.gastos.map(item => ({ fecha: day(item.fecha), tipo: "Gasto", detalle: `${item.categoria} · ${item.detalle}`, valor: -Number(item.valor || 0) })),
-      ...data.compras.filter(item => item.estado !== "Pedido al proveedor").map(item => ({ fecha: day(item.recibido || item.fecha), tipo: "Compra recibida", detalle: `${data.partes.find(part => part.id === item.parteId)?.nombre || "Repuesto"}${item.proveedor ? ` · ${item.proveedor}` : ""}`, valor: -Number(item.total || 0) })),
-      ...data.ordenes.flatMap(order => (order.pagos || []).map(payment => ({ fecha: day(payment.fecha), tipo: "Pago recibido", detalle: `${order.num} · ${order.cliente} · ${payment.medio}`, valor: Number(payment.valor || 0) }))),
+      ...data.gastos.map(item => ({ fecha: operationDay(item.fecha), tipo: "Gasto", detalle: `${item.categoria} · ${item.detalle}`, valor: -Number(item.valor || 0) })),
+      ...data.compras.filter(item => item.estado !== "Pedido al proveedor").map(item => ({ fecha: operationDay(item.recibido || item.fecha), tipo: "Compra recibida", detalle: `${data.partes.find(part => part.id === item.parteId)?.nombre || "Repuesto"}${item.proveedor ? ` · ${item.proveedor}` : ""}`, valor: -Number(item.total || 0) })),
+      ...data.ordenes.flatMap(order => (order.pagos || []).map(payment => ({ fecha: operationDay(payment.fecha), tipo: "Pago recibido", detalle: `${order.num} · ${order.cliente} · ${payment.medio}`, valor: Number(payment.valor || 0) }))),
     ].filter(item => (!financeFilter.from || item.fecha >= financeFilter.from) && (!financeFilter.to || item.fecha <= financeFilter.to) && (financeFilter.type === "all" || item.tipo === financeFilter.type)).sort((a, b) => b.fecha.localeCompare(a.fecha));
   }
 
@@ -451,7 +453,7 @@
       const labor = (quote?.lineas || []).filter((line) => line.tipo === "mano_obra").reduce((subtotal, line) => subtotal + Number(line.cantidad || 1) * Number(line.valor || 0), 0);
       return sum + labor * Number(order.comisionPct || 0) / 100;
     }, 0);
-    host.innerHTML = `<div class="toolbar finance-filters"><label>Desde <input type="date" data-finance-filter="from" value="${esc(financeFilter.from)}"></label><label>Hasta <input type="date" data-finance-filter="to" value="${esc(financeFilter.to)}"></label><label>Movimiento <select data-finance-filter="type"><option value="all">Todos</option>${["Pago recibido", "Gasto", "Compra recibida"].map(type => `<option ${financeFilter.type === type ? "selected" : ""}>${type}</option>`).join("")}</select></label></div><div class="ops-stats"><article class="stat"><label>Pagos recibidos</label><b>${cash(paid)}</b></article><article class="stat"><label>Gastos registrados</label><b>${cash(expenses)}</b></article><article class="stat"><label>Compras recibidas</label><b>${cash(purchases)}</b></article><article class="stat"><label>Flujo neto registrado</label><b>${cash(balance)}</b></article><article class="stat"><label>Mano de obra cotizada · histórico</label><b>${cash(laborRevenue)}</b></article><article class="stat"><label>Comisiones estimadas · histórico</label><b>${cash(commissions)}</b></article><article class="stat"><label>Repuestos usados · histórico</label><b>${cash(partsCost)}</b></article></div><p class="local-data-note">Mano de obra se calcula desde conceptos clasificados en cotizaciones. Comisiones solo se estiman cuando la orden tiene un porcentaje asignado. Los reportes son operativos, no contables ni fiscales.</p><div class="ops-actions"><button class="btn" data-expense>＋ Registrar gasto</button><button class="btn light" data-purchase>＋ Registrar compra o pedido</button><button class="btn light" data-backup>Respaldo de datos</button></div>${pendingPurchases.length ? `<article class="card ops-table-wrap"><h2>Pedidos de repuestos pendientes</h2><div class="table"><table><thead><tr><th>Repuesto</th><th>Cantidad</th><th>Proveedor</th><th>Llegada estimada</th><th>Total</th><th>Acción</th></tr></thead><tbody>${pendingPurchases.map((item) => `<tr><td>${esc(data.partes.find((part) => part.id === item.parteId)?.nombre || "Repuesto")}</td><td>${Number(item.cantidad)}</td><td>${esc(item.proveedor || "—")}</td><td>${esc(item.llegadaEstimada || "—")}</td><td>${cash(item.total)}</td><td><button class="text-button" data-receive-purchase="${esc(item.id)}">Marcar recibido</button></td></tr>`).join("")}</tbody></table></div></article>` : ""}<article class="card ops-table-wrap"><h2>Movimientos recientes</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Valor</th></tr></thead><tbody>${recent.map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.tipo)}</td><td>${esc(item.detalle)}</td><td>${item.valor < 0 ? "−" : ""}${cash(Math.abs(item.valor))}</td></tr>`).join("") || '<tr><td colspan="4">Sin movimientos.</td></tr>'}</tbody></table></div></article><article class="card ops-table-wrap"><h2>Movimientos de inventario</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Repuesto</th><th>Movimiento</th><th>Unidades</th><th>Detalle</th></tr></thead><tbody>${data.movimientosInventario.slice().reverse().slice(0, 40).map((item) => `<tr><td>${esc(String(item.fecha || "").slice(0, 10))}</td><td>${esc(item.nombre)}</td><td>${esc(item.tipo)}</td><td>${["Consumo", "Ajuste de salida"].includes(item.tipo) ? "−" : "+"}${Number(item.cantidad || 0)}</td><td>${esc(item.detalle || "")}</td></tr>`).join("") || '<tr><td colspan="5">Sin movimientos de inventario registrados.</td></tr>'}</tbody></table></div></article>`;
+    host.innerHTML = `<div class="toolbar finance-filters"><label>Desde <input type="date" data-finance-filter="from" value="${esc(financeFilter.from)}"></label><label>Hasta <input type="date" data-finance-filter="to" value="${esc(financeFilter.to)}"></label><label>Movimiento <select data-finance-filter="type"><option value="all">Todos</option>${["Pago recibido", "Gasto", "Compra recibida"].map(type => `<option ${financeFilter.type === type ? "selected" : ""}>${type}</option>`).join("")}</select></label></div><div class="ops-stats"><article class="stat"><label>Pagos recibidos</label><b>${cash(paid)}</b></article><article class="stat"><label>Gastos registrados</label><b>${cash(expenses)}</b></article><article class="stat"><label>Compras recibidas</label><b>${cash(purchases)}</b></article><article class="stat"><label>Flujo neto registrado</label><b>${cash(balance)}</b></article><article class="stat"><label>Mano de obra cotizada · histórico</label><b>${cash(laborRevenue)}</b></article><article class="stat"><label>Comisiones estimadas · histórico</label><b>${cash(commissions)}</b></article><article class="stat"><label>Repuestos usados · histórico</label><b>${cash(partsCost)}</b></article></div><p class="local-data-note">Mano de obra se calcula desde conceptos clasificados en cotizaciones. Comisiones solo se estiman cuando la orden tiene un porcentaje asignado. Los reportes son operativos, no contables ni fiscales.</p><div class="ops-actions"><button class="btn" data-expense>＋ Registrar gasto</button><button class="btn light" data-purchase>＋ Registrar compra o pedido</button><button class="btn light" data-backup>Respaldo de datos</button></div>${pendingPurchases.length ? `<article class="card ops-table-wrap"><h2>Pedidos de repuestos pendientes</h2><div class="table"><table><thead><tr><th>Repuesto</th><th>Cantidad</th><th>Proveedor</th><th>Llegada estimada</th><th>Total</th><th>Acción</th></tr></thead><tbody>${pendingPurchases.map((item) => `<tr><td>${esc(data.partes.find((part) => part.id === item.parteId)?.nombre || "Repuesto")}</td><td>${Number(item.cantidad)}</td><td>${esc(item.proveedor || "—")}</td><td>${esc(item.llegadaEstimada || "—")}</td><td>${cash(item.total)}</td><td><button class="text-button" data-receive-purchase="${esc(item.id)}">Marcar recibido</button></td></tr>`).join("")}</tbody></table></div></article>` : ""}<article class="card ops-table-wrap"><h2>Movimientos recientes</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Valor</th></tr></thead><tbody>${recent.map((item) => `<tr><td>${esc(operationDay(item.fecha))}</td><td>${esc(item.tipo)}</td><td>${esc(item.detalle)}</td><td>${item.valor < 0 ? "−" : ""}${cash(Math.abs(item.valor))}</td></tr>`).join("") || '<tr><td colspan="4">Sin movimientos.</td></tr>'}</tbody></table></div></article><article class="card ops-table-wrap"><h2>Movimientos de inventario</h2><div class="table"><table><thead><tr><th>Fecha</th><th>Repuesto</th><th>Movimiento</th><th>Unidades</th><th>Detalle</th></tr></thead><tbody>${data.movimientosInventario.slice().reverse().slice(0, 40).map((item) => `<tr><td>${esc(operationDay(item.fecha))}</td><td>${esc(item.nombre)}</td><td>${esc(item.tipo)}</td><td>${["Consumo", "Ajuste de salida"].includes(item.tipo) ? "−" : "+"}${Number(item.cantidad || 0)}</td><td>${esc(item.detalle || "")}</td></tr>`).join("") || '<tr><td colspan="5">Sin movimientos de inventario registrados.</td></tr>'}</tbody></table></div></article>`;
   }
 
   /** Renders a stage summary that opens the existing orders list filtered by state. */
@@ -494,16 +496,8 @@
     const quote = data.cotizaciones.find((item) => item.id === quoteId);
     if (!quote) return;
     const bike = getMoto(quote.moto);
-    const phone = String(quote.telefono || bike?.telefono || "").replace(/\D/g, "");
-    if (!phone) {
-      notify("Agrega el teléfono del cliente a la moto para solicitar la aprobación.");
-      return;
-    }
-    const destination = phone.length === 10 ? `57${phone}` : phone;
     const message = `Hola ${quote.cliente}, te enviamos la cotización ${quote.num} de JBiker por ${cash(quoteTotal(quote))}. Para responder, escribe APROBADO o RECHAZADO e indica si tienes observaciones.`;
-    window.open(`https://wa.me/${destination}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
-    quote.aprobacionSolicitada = new Date().toISOString();
-    save();
+    if(openWhatsApp(quote.telefono||bike?.telefono,message))notify("Revisa y confirma el envío en WhatsApp.");
   }
 
   /** Opens a prefilled appointment reminder; the administrator still reviews and sends it. */
@@ -597,7 +591,7 @@
     const receiveAppointment = target.closest("[data-receive-appointment]");
     if (receiveAppointment) {
       const appointment = data.citas.find((item) => item.id === receiveAppointment.dataset.receiveAppointment);
-      if (!appointment) return;
+      if(!appointment||!isPendingAppointment(appointment.estado)||appointmentHasOrder(appointment.id))return;
       return window.JBIKER_RECEIVE_APPOINTMENT?.(appointment);
     }
     const reminder = target.closest("[data-history-reminder]");
@@ -613,10 +607,13 @@
       return;
     }
     const removeAppointment = target.closest("[data-delete-appointment]");
-    if (removeAppointment && confirm("¿Eliminar esta cita?")) {
-      data.citas = data.citas.filter((item) => item.id !== removeAppointment.dataset.deleteAppointment);
-      save();
-      renderOperations();
+    if(removeAppointment){
+      const id=removeAppointment.dataset.deleteAppointment;
+      if(appointmentHasOrder(id))return notify("No puedes eliminar una cita vinculada a una orden.");
+      if(!data.citas.some(item=>item.id===id)||!confirm("¿Eliminar esta cita?"))return;
+      const before=data.citas;data.citas=before.filter(item=>item.id!==id);
+      try{save();}catch{data.citas=before;notify("No se pudo eliminar la cita.");return;}
+      render();
     }
   });
 
@@ -624,11 +621,16 @@
     const status = event.target.closest("[data-appointment-state]");
     if (status) {
       const appointment = data.citas.find((item) => item.id === status.dataset.appointmentState);
-      if (appointment) {
-        appointment.estado = status.value;
-        save();
-        renderOperations();
+      if(!appointment||appointment.estado===status.value)return;
+      const previous=appointment.estado;
+      if(appointmentHasOrder(appointment.id)){status.value=previous;notify("No puedes cambiar el estado de una cita vinculada a una orden.");return;}
+      if(!["Programada","Confirmada","Atendida","Cancelada"].includes(status.value)){status.value=previous;return;}
+      if(isPendingAppointment(status.value)&&appointmentConflicts(appointment,appointment.id)){
+        status.value=previous;notify("Ya hay una cita a esa hora para esa moto o mecánico.");return;
       }
+      appointment.estado=status.value;
+      try{save();}catch{appointment.estado=status.value=previous;notify("No se pudo actualizar la cita.");return;}
+      render();
     }
     if (event.target.id === "history-search") renderHistory();
     if (event.target.id === "order-status-filter") window.renderOrders?.();

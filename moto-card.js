@@ -20,7 +20,7 @@
       const script=existing||document.createElement("script");
       script.id=id;script.src=url;script.async=true;
       script.onload=()=>{script.dataset.loaded="true";resolve()};
-      script.onerror=()=>{scriptLoads[id]=null;reject(new Error("No se pudo cargar el lector"))};
+      script.onerror=()=>{script.remove();delete scriptLoads[id];reject(new Error("No se pudo cargar el lector. Vuelve a intentarlo."))};
       if(!existing)document.head.appendChild(script);
     });
     return scriptLoads[id];
@@ -72,6 +72,14 @@
        e.preventDefault();const d=Object.fromEntries(new FormData(form).entries());
        for (const name of uppercaseMotoFields) d[name] = uppercaseMotoValue(name,d[name]);
        const plate=String(d.placa||"").replace(/[^a-z0-9]/gi,"").toUpperCase();
+       const invalid=(field,message)=>{form.elements[field].focus();notify(message);};
+       if(!plate||!/^[A-Z0-9 -]+$/i.test(d.placa))return invalid("placa","Escribe una placa con letras o números.");
+       if(!d.cliente.trim())return invalid("cliente","Escribe el nombre del propietario.");
+       if(!d.marca.trim())return invalid("marca","Escribe la marca de la moto.");
+       if(!d.linea.trim())return invalid("linea","Escribe la línea o el modelo.");
+       const phone=d.telefono.trim(),digits=phone.replace(/\D/g,"").replace(/^00/,"");
+       if(!/^\+?[\d ().-]+$/.test(phone)||digits.length<7||digits.length>15)return invalid("telefono","Escribe un teléfono válido de 7 a 15 dígitos. Puedes incluir el código de país.");
+       d.cliente=d.cliente.trim();d.telefono=phone;
        if(data.motos.some(moto=>moto.id!==motoId&&String(moto.placa||"").replace(/[^a-z0-9]/gi,"").toUpperCase()===plate)){notify("Ya existe una moto registrada con esa placa.");return;}
       const moto={...d,modelo:d.linea,linea:d.linea,anio:Number(d.anio),cilindraje:Number(d.cilindraje),capacidad:Number(d.capacidad)||""};
       const index=existing?data.motos.indexOf(existing):-1,saved={...existing,id:existing?.id||crypto.randomUUID(),...moto};
@@ -90,7 +98,7 @@
     const bg=document.getElementById("bg"),form=document.getElementById("form"),title=document.getElementById("modal-title");title.textContent="Agregar adicional a "+q.num;form.className="form";
     form.innerHTML='<div class="field wide"><label for="extra-concepto">Trabajo o repuesto adicional</label><input id="extra-concepto" required maxlength="120" placeholder="Describe el trabajo o repuesto"></div><div class="field"><label for="extra-cantidad">Cantidad</label><input id="extra-cantidad" type="number" min="1" step="1" value="1" required></div><div class="field"><label for="extra-valor">Valor unitario (COP)</label><input id="extra-valor" type="number" min="0" step="1" required></div><div class="field wide"><small>El adicional se suma al total y quedará identificado en el PDF. La cotización vuelve a Pendiente para compartir la actualización con el cliente.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar adicional</button></div>';
     bg.classList.add("open");document.getElementById("cancel").onclick=closeModal;
-    form.onsubmit=e=>{e.preventDefault();const concepto=document.getElementById("extra-concepto").value.trim(),cantidad=Number(document.getElementById("extra-cantidad").value),valor=Number(document.getElementById("extra-valor").value);if(!concepto||cantidad<1||valor<0)return;const before=structuredClone(data);window.JBIKER_PREPARE_EXTRA(q);q.adicionales=q.adicionales||[];q.adicionales.push({concepto,cantidad,valor,fecha:new Date().toISOString().slice(0,10)});q.estado="Pendiente";try{save();}catch{data=before;render();notify("No se pudo guardar el adicional.");return;}closeModal();render();notify("Adicional agregado. Espera la aprobación antes de cobrar.")};
+    form.onsubmit=e=>{e.preventDefault();const concepto=document.getElementById("extra-concepto").value.trim(),cantidad=Number(document.getElementById("extra-cantidad").value),valor=Number(document.getElementById("extra-valor").value);if(!concepto||cantidad<1||valor<0)return;const before=structuredClone(data);window.JBIKER_PREPARE_EXTRA(q);q.adicionales=q.adicionales||[];q.adicionales.push({concepto,cantidad,valor,fecha:businessDate()});q.estado="Pendiente";try{save();}catch{data=before;render();notify("No se pudo guardar el adicional.");return;}closeModal();render();notify("Adicional agregado. Espera la aprobación antes de cobrar.")};
   }
   document.addEventListener("click",e=>{const extra=e.target.closest("[data-extra]");if(extra)openAdditionalForm(extra.dataset.extra);});
   /** Normalizes OCR output so Spanish labels and values are easier to match. */

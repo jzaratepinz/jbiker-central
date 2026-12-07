@@ -465,6 +465,14 @@ resetRequestForm.addEventListener("submit", async (event) => {
   }
 });
 
+document.getElementById("reset-password-new-link").addEventListener("click",()=>{
+  if(document.getElementById("reset-password-submit").disabled)return;
+  passwordResetToken="";resetPasswordForm.reset();
+  const url=new URL(window.location.href);url.searchParams.delete("token");url.searchParams.delete("error");
+  window.history.replaceState({},document.title,url);
+  setAuthMode("signin");forgotPasswordButton.click();
+});
+
 resetPasswordForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!client) {
@@ -986,9 +994,13 @@ if (!createClient) {
   status("La conexión con Neon aún no está configurada.", true);
 } else {
   client = createClient({ auth: { url: config.authUrl }, dataApi: { url: config.dataApiUrl } });
-  status("Ingresa con la cuenta autorizada del administrador JBiker.");
-  client.auth.getSession().then(({ data, error }) => {
-    if (error) throw error;
-    if (data?.user) return enterSession(data.user);
-  }).catch((error) => status(error.message || "No se pudo recuperar la sesión.", true));
+  // Do not replace a recovery form with a pre-existing active session.
+  const recoveryError=new URLSearchParams(window.location.search).get("error")?.toUpperCase()==="INVALID_TOKEN";
+  if(!passwordResetToken&&!recoveryError){
+    status("Ingresa con la cuenta autorizada del administrador JBiker.");
+    client.auth.getSession().then(({data,error})=>{
+      if(error)throw error;
+      if(data?.user)return enterSession(data.user);
+    }).catch(error=>status(error.message||"No se pudo recuperar la sesión.",true));
+  }
 }

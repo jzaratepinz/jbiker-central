@@ -3,19 +3,19 @@
  * Desarrollador principal: Jhon Zarate.
  * Keeps the app shell available offline and refreshes it on each version bump.
  */
-const CACHE_NAME = "jbiker-central-shell-v49";
+const CACHE_NAME = "jbiker-central-shell-v50";
 const SHELL = [
   "./",
   "./index.html",
   "./styles.css?v=5",
   "./jbiker-theme.css?v=15",
-  "./app.js?v=8",
-  "./quotes.js?v=3",
-  "./moto-card.js?v=20",
-  "./workflow.js?v=13",
-  "./operations.js?v=7",
+  "./app.js?v=9",
+  "./quotes.js?v=4",
+  "./moto-card.js?v=21",
+  "./workflow.js?v=14",
+  "./operations.js?v=8",
   "./neon-config.js?v=4",
-  "./cloud-sync.js?v=14",
+  "./cloud-sync.js?v=15",
   "./pwa.js?v=3",
   "./ui-controls.js?v=7",
   "./manifest.webmanifest?v=1",
@@ -26,6 +26,9 @@ const SHELL = [
   "./icons/jbiker-logo.png?v=1",
   "./icons/jbiker-emblem.png?v=1",
 ];
+const APP_ROOT=new URL("./",self.location.href);
+const INDEX_URL=new URL("./index.html",APP_ROOT);
+const SHELL_URLS=new Set(SHELL.map(path=>new URL(path,APP_ROOT).href));
 
 /** Preloads the complete shell before the new worker takes control. */
 self.addEventListener("install", (event) =>
@@ -45,7 +48,7 @@ self.addEventListener("activate", (event) =>
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter(key=>key.startsWith("jbiker-central-shell-")&&key!==CACHE_NAME)
             .map((key) => caches.delete(key)),
         ),
       )
@@ -53,32 +56,16 @@ self.addEventListener("activate", (event) =>
   ),
 );
 
-/** Serves navigations network-first and local static assets cache-first. */
-self.addEventListener("fetch", (event) => {
-  const request = event.request;
-  if (
-    request.method !== "GET" ||
-    new URL(request.url).origin !== self.location.origin
-  ) {
+/** Keep the release HTML and its precached assets together when offline. */
+self.addEventListener("fetch",event=>{
+  const request=event.request,url=new URL(request.url);
+  if(request.method!=="GET"||url.origin!==APP_ROOT.origin)return;
+  if(request.mode==="navigate"){
+    if(url.pathname!==APP_ROOT.pathname&&url.pathname!==INDEX_URL.pathname)return;
+    if(["token","code","access_token","error"].some(key=>url.searchParams.has(key)))return;
+    const offline=async()=>(await (await caches.open(CACHE_NAME)).match(INDEX_URL.href))||Response.error();
+    event.respondWith(fetch(request,{cache:"no-cache"}).then(response=>response.status>=500?offline():response,offline));
     return;
   }
-
-  if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request, { cache: "no-cache" })
-        .then((response) => {
-          if (response.ok && /text\/html/i.test(response.headers.get("content-type") || "")) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then(cache => cache.put("./index.html", copy)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(() => caches.match("./index.html")),
-    );
-    return;
-  }
-
-  event.respondWith(
-    caches.match(request).then((cached) => cached || fetch(request)),
-  );
+  if(SHELL_URLS.has(url.href))event.respondWith(caches.open(CACHE_NAME).then(cache=>cache.match(request)).then(cached=>cached||fetch(request)));
 });

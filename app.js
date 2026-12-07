@@ -62,6 +62,16 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character
 const getMoto = (id) => data.motos.find((moto) => moto.id === id);
 /** Formats an ISO date for display without a timezone day shift. */
 const date = (value) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) : "—";
+/** Format WhatsApp recipients without changing an explicit country code. */
+function whatsappRecipient(value){
+  const raw=String(value||"").trim();
+  if(!/^\+?[\d ().-]+$/.test(raw))return "";
+  let digits=raw.replace(/\D/g,"");
+  const explicit=raw.startsWith("+")||digits.startsWith("00");
+  if(digits.startsWith("00"))digits=digits.slice(2);
+  if(!explicit&&digits.length===10)digits="57"+digits;
+  return /^[1-9]\d{6,14}$/.test(digits)?digits:"";
+}
 /** Calculates a quote total including approved additional work. */
 const quoteTotal = (quote) => (Array.isArray(quote.lineas) ? quote.lineas.reduce((sum, line) => sum + Number(line.cantidad || 1) * Number(line.valor || 0), 0) : Number(quote.total) || 0) + (Array.isArray(quote.adicionales) ? quote.adicionales.reduce((sum, line) => sum + Number(line.cantidad || 1) * Number(line.valor || 0), 0) : 0);
 

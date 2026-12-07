@@ -710,3 +710,11 @@ if (!createClient) {
 - Cuando se aprueba una revisión con nuevos conceptos, la orden guarda un registro de trabajo por esa versión. El texto y el historial del trabajo original no se sustituyen.
 - **Registrar trabajo adicional** aparece como siguiente paso de la reparación cuando falta dicho registro. Está bloqueado dejar la moto lista o entregarla hasta guardar lo realizado en todos los adicionales aprobados, y después se vuelve a verificar.
 - Una revisión rechazada no crea un trabajo pendiente. Los registros previos se conservan y no se migran automáticamente.
+
+### v50: ajustes de QA integral
+
+- La recuperación de contraseña conserva su formulario aunque hubiera una sesión previa. Desde el formulario se puede pedir otro enlace sin conservar el token anterior.
+- El service worker actualiza solo sus propias cachés y mantiene el HTML de su misma versión como respaldo sin red. No borra las cachés de otras aplicaciones en el mismo dominio.
+- Reintentos de OCR y PDF disponibles tras fallos temporales; el PDF indica el estado de la cotización. WhatsApp conserva códigos de país explícitos y abrir el enlace no equivale a registrar un envío.
+- Agenda revalida reactivaciones y conserva citas ligadas a órdenes. Historial y movimientos usan la fecha de Bogotá; no se presenta un kilometraje inválido.
+- Se validan placas y teléfonos en fichas nuevas/editadas. Cuando hay devolución sin reparación, los adicionales pendientes quedan en el historial de rechazo, fuera del total visible y sin cargo.
