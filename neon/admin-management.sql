@@ -148,6 +148,50 @@ $$;
 revoke all on function public.jbiker_set_admin_permissions(text, jsonb) from public;
 grant execute on function public.jbiker_set_admin_permissions(text, jsonb) to authenticated;
 
+create or replace function public.jbiker_update_admin_profile(admin_user_id text, display_name text, permission_map jsonb)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  allowed_keys text[] := array['inicio','motos','ordenes','tablero','repuestos','cotizaciones','agenda','historial','finanzas'];
+begin
+  if not public.is_jbiker_principal() then
+    raise exception 'Solo el administrador principal puede editar otros perfiles.';
+  end if;
+  if admin_user_id is null or admin_user_id = public.jbiker_principal_id() then
+    raise exception 'El perfil principal debe actualizar sus datos desde Mi perfil.';
+  end if;
+  if display_name is null or length(trim(display_name)) = 0 or length(trim(display_name)) > 80 then
+    raise exception 'El nombre debe tener entre 1 y 80 caracteres.';
+  end if;
+  if permission_map is null
+     or jsonb_typeof(permission_map) is distinct from 'object'
+     or not (permission_map ?& allowed_keys)
+     or permission_map ->> 'inicio' is distinct from 'true'
+     or exists (select 1 from jsonb_object_keys(permission_map) as item(key) where key <> all(allowed_keys))
+     or exists (select 1 from jsonb_each(permission_map) as item(key, value) where jsonb_typeof(value) <> 'boolean') then
+    raise exception 'El mapa de permisos no es válido. El Resumen debe permanecer habilitado.';
+  end if;
+
+  update neon_auth."user"
+  set name = trim(display_name)
+  where id::text = admin_user_id
+    and exists (select 1 from public.app_admins a where a.user_id = admin_user_id and a.role = 'admin');
+  if not found then
+    raise exception 'No existe un administrador secundario con ese identificador.';
+  end if;
+
+  update public.app_admins
+  set permissions = permission_map
+  where user_id = admin_user_id and role = 'admin';
+  return true;
+end;
+$$;
+revoke all on function public.jbiker_update_admin_profile(text, text, jsonb) from public;
+grant execute on function public.jbiker_update_admin_profile(text, text, jsonb) to authenticated;
+
 create or replace function public.jbiker_get_my_permissions()
 returns jsonb
 language plpgsql

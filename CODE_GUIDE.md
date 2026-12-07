@@ -87,14 +87,15 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | `#auth-back-to-signin` | `cloud-sync.js` | Vuelve al formulario de inicio sin solicitar un enlace. |
 | `#reset-password-form` | `cloud-sync.js` | Recibe el token del enlace, valida y guarda la nueva contraseña en Neon Auth. |
 | `#profile-open`, `#profile-close` | `cloud-sync.js` | Abre/cierra el panel de perfil. |
-| `[data-profile-tab]`, `[data-profile-section]` | `cloud-sync.js` | Cambia entre Mi perfil y Administrar perfiles (solo administrador principal). |
+| `[data-profile-tab]`, `[data-profile-section]` | `cloud-sync.js` | Cambia entre Mi perfil y Administrar perfiles; la pestaña queda fija mientras se desplaza el panel. |
 | `#profile-admin-tab` | `cloud-sync.js` | Muestra la administración de perfiles únicamente a la cuenta principal. |
 | `#profile-photo-pick`, `#profile-photo` | `cloud-sync.js` | El lápiz del avatar abre el selector de imagen; la foto se reduce y se prepara antes de guardarla. |
-| `#profile-save` | `cloud-sync.js` | Guarda el nombre y la foto del perfil en Neon Auth. |
+| `#profile-save` | `cloud-sync.js` | Guarda el nombre y la foto. El correo de acceso se muestra como dato de cuenta y requiere flujo de Neon para cambiarse. |
 | `#admin-profiles` | `cloud-sync.js` | Muestra perfiles autorizados con nombre, correo, rol y foto; solo se carga para el administrador principal. |
-| `.admin-profile-edit` | `cloud-sync.js` | Abre con el lápiz la edición de permisos del usuario seleccionado. |
-| `#admin-permissions-form`, `#admin-permissions-grid` | `cloud-sync.js` | Activa o desactiva cada sección de la barra lateral y guarda el mapa en Neon; Resumen siempre queda activo. |
-| `#admin-password-reset` | `cloud-sync.js` | Envía al correo del administrador seleccionado un enlace individual para que cambie su clave. |
+| `.admin-profile-edit` | `cloud-sync.js` | Abre con el lápiz nombre, correo de acceso (solo lectura), enlace para cambiar contraseña y permisos del administrador seleccionado. |
+| `#admin-permissions-form`, `#admin-permissions-grid` | `cloud-sync.js` | Guarda el nombre y los permisos del administrador; Resumen siempre queda activo. |
+| `#admin-profile-name`, `#admin-profile-email` | `cloud-sync.js` | Edita el nombre; muestra el correo de acceso como dato de solo lectura. Neon Auth aún no expone un flujo de cambio de correo en esta app. |
+| `#admin-password-reset` | `cloud-sync.js` | Envía al correo del administrador seleccionado un enlace individual para que actualice su contraseña. |
 | `#admin-editor-revoke` | `cloud-sync.js` | Revoca el acceso JBiker del perfil elegido; no elimina su cuenta Neon y pide confirmación. |
 | `#admin-add` | `cloud-sync.js` | Autoriza una cuenta existente mediante la función de base de datos, solo si la sesión tiene rol principal. |
 | `#cloud-signout` | `cloud-sync.js` | Espera las escrituras pendientes y cierra la sesión. |
@@ -108,8 +109,8 @@ Los atributos `data-*` permiten que el mismo listener atienda botones creados de
 | Formulario | Obligatorios | Opcionales / comportamiento |
 |---|---|---|
 | Acceso (`#auth-form`) | Correo, contraseña (mínimo 8). En modo solicitud, nombre. | Recuperación: correo válido; cambio desde enlace: token activo, contraseña nueva y confirmación (8–128 caracteres). La solicitud de cuenta no otorga acceso automáticamente. |
-| Perfil (`#profile-form`) | Nombre. | Foto de perfil; se reduce en el dispositivo antes de guardarse. |
-| Administración de perfiles (`#admin-form`) | Correo de cuenta Neon ya creada para autorizarla. | La cuenta principal consulta perfiles, edita permisos de barra lateral, envía enlaces de cambio de clave y revoca acceso. |
+| Perfil (`#profile-form`) | Nombre. | Foto de perfil; se reduce en el dispositivo antes de guardarse. El correo se muestra como dato de cuenta. |
+| Administración de perfiles (`#admin-form`) | Correo de cuenta Neon ya creada para autorizarla. | La cuenta principal edita nombre y permisos, envía enlaces de cambio de clave y revoca acceso. |
 | Permisos (`#admin-permissions-form`) | Sección Resumen siempre activa. | Se guardan los accesos de Motos, Órdenes, Tablero, Repuestos, Cotizaciones, Agenda, Historial y Caja. Se aplican cuando el otro administrador vuelva a iniciar sesión. |
 | Moto (`openMotoForm`) | Propietario, teléfono, placa, marca, línea, año modelo. | Cilindraje, color, clase, servicio, combustible, capacidad, motor y VIN/chasis; OCR solo propone valores. |
 | Repuesto (`openForm`) | Nombre, referencia, aplicación y precio; al crear, existencias iniciales. | En edición no se modifica stock: usar ajuste para guardar movimiento. |
@@ -140,7 +141,7 @@ Las funciones privadas se nombran aquí para que sus referencias puedan buscarse
 | `ui-controls.js` | manejadores de clic en fondo, Escape, `#menu-toggle`, `.nav` y `#home-logo` | Cierra ventanas y controla navegación móvil. |
 | `service-worker.js` | manejadores `install`, `activate`, `fetch` | Precachea la carcasa, elimina cachés anteriores y entrega archivos offline. |
 
-La gestión de perfiles necesita aplicar `neon/admin-management.sql` en Neon. La migración agrega la lista de perfiles, permisos por sección y revocación de acceso; solo el rol principal puede guardar esos cambios. Los permisos se cargan al iniciar sesión y el Resumen siempre permanece disponible. Para cambiar la clave de otra persona, la cuenta principal envía un enlace de recuperación al correo de ese perfil; la persona define su propia clave.
+La gestión de perfiles necesita aplicar `neon/admin-management.sql` en Neon. La migración agrega la lista de perfiles, edición de nombres, permisos por sección y revocación de acceso; solo el rol principal puede guardar esos cambios. Los permisos se cargan al iniciar sesión y el Resumen siempre permanece disponible. Para cambiar la clave de otra persona, la cuenta principal envía un enlace de recuperación al correo de ese perfil; la persona define su propia clave. El correo de acceso se muestra como solo lectura porque el SDK de Neon usado por la app no implementa un flujo de cambio de correo verificado.
 
 ## Selectores CSS
 
@@ -338,16 +339,16 @@ Cada fila de la referencia generada al final incluye el selector exacto y las pr
 | `.profile-summary-copy` | Agrupa nombre y rol junto a la foto en el encabezado del perfil. Propiedades: `display, gap, min-width`. |
 | `.profile-avatar-placeholder` | Inicial visible cuando el administrador aún no ha cargado una foto. Propiedades: `background, border, border-radius, color, display, flex, font-size, font-weight, height, object-fit, place-items, width`. |
 | `.profile-role` | Identifica si la cuenta es administrador principal o administrador. Propiedades: `background, border-radius, color, font-size, font-weight, max-width, padding, width`. |
-| `.profile-tabs` | Barra de pestañas del perfil; mantiene ambas opciones dentro del ancho disponible y oculta el desplazamiento interno. Propiedades: `background, border, border-radius, display, flex-wrap, gap, max-width, min-width, overflow, padding, scrollbar-width, width`. |
-| `.profile-tab` | Pestaña para cambiar entre los paneles de perfil, administración y seguridad. Propiedades: `background, border, border-radius, color, cursor, flex, font, font-size, font-weight, min-height, padding, white-space`. |
+| `.profile-tabs` | Barra fija de pestañas; mantiene ambas opciones visibles al desplazarse y se adapta al ancho disponible. Propiedades: `background, border, border-radius, box-shadow, display, flex-wrap, gap, max-width, min-width, overflow, padding, position, scrollbar-width, top, width, z-index`. |
+| `.profile-tab` | Pestaña para cambiar entre Mi perfil y Administrar perfiles. Propiedades: `background, border, border-radius, color, cursor, flex, font, font-size, font-weight, min-height, overflow-wrap, padding, text-align, white-space`. |
 | `.profile-tab.active` | Resalta el panel de perfil seleccionado. Propiedades: `background, border-color, box-shadow, color`. |
 | `.profile-section` | Contenido de cada pestaña del perfil. Propiedades: `min-height`. |
 | `.profile-section[hidden]` | Oculta los paneles de perfil que no están seleccionados. Propiedades: `display`. |
 | `.profile-photo-picker` | Botón circular sobre el avatar que abre el selector de fotografía. Propiedades: `background, border, border-radius, cursor, display, flex, height, overflow, place-items, position, width`. |
 | `.profile-photo-pencil` | Insignia de lápiz superpuesta al avatar. Propiedades: `background, border, border-radius, bottom, color, display, height, place-items, position, right, width`. |
 | `.admin-profile-card` | Tarjeta de cuenta con correo, rol, accesos permitidos y lápiz. Propiedades: `align-items, background, border, border-radius, display, gap, grid-template-columns, padding`. |
-| `.admin-profile-edit` | Lápiz que abre permisos y cambio de clave del usuario seleccionado. Propiedades: `border-radius, display, font-size, grid-column, grid-row, height, min-width, padding, place-items, width`. |
-| `.admin-editor` | Editor desplegable de permisos del perfil seleccionado. Propiedades: `background, border, border-radius, display, gap, padding`. |
+| `.admin-profile-edit` | Lápiz que abre nombre, correo propio, cambio de clave y permisos del perfil. Propiedades: `border-radius, display, font-size, grid-column, grid-row, height, min-width, padding, place-items, width`. |
+| `.admin-editor` | Editor desplegable de datos y permisos del perfil seleccionado. Propiedades: `background, border, border-radius, display, gap, padding`. |
 | `.permissions-fieldset` | Agrupa controles de acceso para la barra lateral. Propiedades: `border, border-radius, display, gap, margin, min-width, padding`. |
 | `.permissions-grid` | Acomoda las casillas de permiso en columnas responsive. Propiedades: `display, gap, grid-template-columns`. |
 | `.permission-item` | Casilla redondeada para activar una sección. Propiedades: `align-items, background, border, border-radius, color, cursor, display, gap, min-height, padding`. |

@@ -21,7 +21,8 @@ Aplicación web progresiva (PWA) para administrar motos, clientes, cotizaciones 
 - Respaldo de datos en JSON para descargar e importar manualmente.
 - Interfaz responsive e instalable como PWA en móviles y escritorio.
 - Recuperación de contraseña del administrador por enlace enviado al correo y formulario seguro de nueva contraseña.
-- Perfil rediseñado con foto editable desde el avatar; el administrador principal asigna permisos por sección y envía enlaces para cambiar la clave.
+- Perfil con pestañas fijas, avatar editable y administración de perfiles: lápiz por cuenta para cambiar nombre, permisos de barra lateral, recuperación de contraseña y revocación.
+- Correo de inicio visible en el editor de perfiles; el cambio de correo queda pendiente hasta que Neon Auth disponga de verificación desde la app.
 
 ## Estructura
 
@@ -42,7 +43,7 @@ Aplicación web progresiva (PWA) para administrar motos, clientes, cotizaciones 
 | `manifest.webmanifest` | Nombre, apariencia, iconos y modo de instalación. |
 | `neon/schema.sql` | Esquema inicial PostgreSQL para el proyecto Neon JBiker. |
 | `neon/cloud-sync.sql` | Tabla JSON por usuario y políticas RLS para la sincronización Neon. |
-| `neon/admin-management.sql` | Funciones para consultar perfiles, autorizar cuentas, revocar accesos y guardar permisos por sección. |
+| `neon/admin-management.sql` | Funciones para consultar perfiles, autorizar cuentas, editar nombres, revocar accesos y guardar permisos por sección. |
 | `cloud-sync.js` | Inicio de sesión y sincronización local con Neon Data API. |
 | `neon-config.js` | URL pública de Neon; no contiene secretos de PostgreSQL. |
 | `NEON_SETUP.md` | Estado y pasos de configuración segura de Neon. |
@@ -55,18 +56,414 @@ La guía [CODE_GUIDE.md](./CODE_GUIDE.md) cataloga los selectores CSS, botones, 
 
 ## Flujo sugerido
 
-1. Agenda una cita o registra directamente la recepción.
-2. Documenta condición, accesorios, kilometraje, combustible y fotos; confirma el checklist con el cliente.
-3. Prepara la cotización y solicita respuesta de aprobación por WhatsApp.
-4. Registra aprobación/rechazo en el sistema y avanza la orden por el tablero.
-5. Registra diagnóstico, trabajo y repuestos; actualiza el inventario.
-6. Marca la moto lista, registra pagos y entrega; programa el siguiente mantenimiento.
+1. Agenda una cita o registra directamente la re…7317 tokens truncated…a, error } = await client.rpc("is_jbiker_admin");
+  if (error) throw error;
+  if (data !== true) {
+    await client.auth.signOut();
+    showGate();
+    throw new Error("Esta cuenta no está autorizada. Solo puede ingresar el administrador JBiker.");
+  }
+}
 
-La solicitud de aprobación abre WhatsApp con un mensaje para que el cliente responda. El administrador debe registrar el estado en JBiker; todavía no existe aprobación automática desde un enlace de cliente.
+async function upsertSnapshot(payload) {
+  if (!client || !currentUser) throw new Error("Inicia sesión para guardar en Neon.");
+  const { error } = await client.from("app_state").upsert({
+    user_id: workspaceUserId,
+    payload,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "user_id" });
+  if (error) throw error;
+  setCloudStatus("Sincronizado", "ready");
+}
 
-## Datos, respaldo y sincronización
+function queueSnapshot(payload) {
+  writeQueue = writeQueue.then(() => upsertSnapshot(payload)).catch((error) => {
+    console.error("Neon sync failed", error);
+    setCloudStatus("Pendiente: se conserva una copia local", "error");
+  });
+  return writeQueue;
+}
 
-La app requiere iniciar sesión con una cuenta autorizada por el administrador principal. Neon Auth y Data API están activados; RLS bl…11444 tokens truncated…ument.createElement("img");
+async function loadUserData(user) {
+  const { data, error } = await client
+    .from("app_state")
+    .select("payload")
+    .eq("user_id", workspaceUserId)
+    .limit(1);
+  if (error) throw error;
+  if (data?.length) {
+    publishData(data[0].payload);
+    cloudReady = true;
+    showApp(user);
+    return;
+  }
+
+  const localText = localStorage.getItem("jbiker-central");
+  if (localText) {
+    const shouldTransfer = window.confirm(
+      "¿Sincronizar con Neon los datos guardados en este navegador: clientes y teléfonos, motos, cotizaciones, órdenes, notas y fotos, inventario, citas y caja? Se guardarán en el proyecto JBiker, vinculados a tu cuenta de administrador."
+    );
+    if (!shouldTransfer) {
+      await client.auth.signOut();
+      showGate();
+      status("No se transfirieron datos. Puedes iniciar sesión cuando quieras.");
+      return;
+    }
+    const localData = normalizeData(JSON.parse(localText));
+    await upsertSnapshot(localData);
+    publishData(localData);
+    cloudReady = true;
+    showApp(user);
+    return;
+  }
+
+  const fresh = emptyData();
+  await upsertSnapshot(fresh);
+  publishData(fresh);
+  cloudReady = true;
+  showApp(user);
+}
+
+async function enterSession(user) {
+  if (!user) throw new Error("No se encontró una sesión activa.");
+  currentUser = user;
+  setCloudStatus("Verificando administrador…", "pending");
+  await assertAdmin();
+  const { data: isPrincipal, error: principalError } = await client.rpc("is_jbiker_principal");
+  if (principalError) throw principalError;
+  isPrincipalAdmin = isPrincipal === true;
+  profileAdminTab.hidden = !isPrincipalAdmin;
+  activateProfileTab("account");
+  let permissions = ALL_VIEW_PERMISSIONS;
+  let needsPermissionsMigration = false;
+  if (!isPrincipalAdmin) {
+    const result = await client.rpc("jbiker_get_my_permissions");
+    if (result.error) {
+      if (/jbiker_get_my_permissions|schema cache|function.*does not exist/i.test(result.error.message || "")) {
+        needsPermissionsMigration = true;
+      } else {
+        throw result.error;
+      }
+    } else {
+      permissions = result.data;
+    }
+  }
+  applyViewPermissions(permissions);
+  const { data: ownerId, error: ownerError } = await client.rpc("jbiker_principal_id");
+  if (ownerError) throw ownerError;
+  if (typeof ownerId !== "string" || !ownerId) throw new Error("No se encontró el administrador principal del taller.");
+  workspaceUserId = ownerId;
+  await loadUserData(user);
+  if (needsPermissionsMigration) {
+    setCloudStatus("Permisos pendientes de configurar", "error");
+    window.notify?.("Aplica neon/admin-management.sql para activar los permisos por administrador.");
+  }
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!client) {
+    status("La conexión segura con Neon aún no está configurada.", true);
+    return;
+  }
+  const formData = new FormData(form);
+  const email = String(formData.get("email") || "").trim();
+  const password = String(formData.get("password") || "");
+  submitButton.disabled = true;
+  status("Iniciando sesión…");
+  try {
+    if (authMode === "signup") {
+      const result = await client.auth.signUp.email({
+        name: String(formData.get("name") || "").trim(),
+        email,
+        password,
+        callbackURL: window.location.href,
+      });
+      if (result.error) throw new Error(result.error.message || "No fue posible crear la cuenta.");
+      await client.auth.signOut();
+      form.reset();
+      setAuthMode("signin");
+      status("Cuenta creada. El administrador principal debe autorizarla antes de que pueda acceder a JBiker.");
+      return;
+    }
+    const result = await client.auth.signIn.email({ email, password });
+    if (result.error) throw new Error(result.error.message || "No fue posible iniciar sesión.");
+    const session = await client.auth.getSession();
+    if (session.error) throw new Error(session.error.message);
+    await enterSession(session.data?.user || result.data?.user);
+  } catch (error) {
+    status(error.message || "No fue posible conectar con Neon.", true);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const signup = mode === "signup";
+  resetRequestForm.hidden = true;
+  resetPasswordForm.hidden = true;
+  form.hidden = false;
+  authActions.hidden = false;
+  forgotPasswordButton.hidden = signup;
+  const nameField = document.getElementById("auth-name-field");
+  nameField.hidden = !signup;
+  nameField.querySelector("input").required = signup;
+  document.getElementById("auth-title").textContent = signup ? "Solicitar cuenta" : "Acceso del administrador";
+  document.getElementById("auth-description").textContent = signup
+    ? "Crea una cuenta; el administrador principal debe autorizarla para usar la app."
+    : "Inicia sesión para administrar el taller desde tus dispositivos.";
+  submitButton.textContent = signup ? "Crear cuenta" : "Iniciar sesión";
+  document.getElementById("auth-mode-toggle").textContent = signup ? "Volver a iniciar sesión" : "Solicitar una cuenta";
+  form.elements.password.autocomplete = signup ? "new-password" : "current-password";
+  status(signup ? "Solo el administrador principal puede autorizar cuentas nuevas." : "Ingresa con la cuenta autorizada del administrador JBiker.");
+}
+
+authModeToggle.addEventListener("click", () => {
+  setAuthMode(authMode === "signin" ? "signup" : "signin");
+});
+
+/** Shows the recovery email form without exposing whether an account exists. */
+forgotPasswordButton.addEventListener("click", () => {
+  if (authMode !== "signin") return;
+  form.hidden = true;
+  resetPasswordForm.hidden = true;
+  resetRequestForm.hidden = false;
+  authActions.hidden = true;
+  document.getElementById("auth-title").textContent = "Recuperar contraseña";
+  document.getElementById("auth-description").textContent = "Te enviaremos un enlace para crear una contraseña nueva.";
+  resetRequestForm.elements.email.value = String(form.elements.email.value || "").trim();
+  status("Usa el correo de la cuenta administradora.");
+  resetRequestForm.elements.email.focus();
+});
+
+document.getElementById("auth-back-to-signin").addEventListener("click", () => {
+  setAuthMode("signin");
+});
+
+resetRequestForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!client) {
+    status("La conexión segura con Neon aún no está configurada.", true);
+    return;
+  }
+  const email = String(new FormData(resetRequestForm).get("email") || "").trim();
+  const button = document.getElementById("reset-request-submit");
+  button.disabled = true;
+  status("Solicitando el enlace de recuperación…");
+  try {
+    const { error } = await client.auth.requestPasswordReset({
+      email,
+      redirectTo: `${window.location.origin}${window.location.pathname}`,
+    });
+    if (error) throw error;
+    form.elements.email.value = email;
+    resetRequestForm.hidden = true;
+    form.hidden = false;
+    authActions.hidden = false;
+    document.getElementById("auth-title").textContent = "Revisa tu correo";
+    document.getElementById("auth-description").textContent = "Si el correo corresponde a una cuenta, Neon enviará un enlace para restablecer la contraseña.";
+    forgotPasswordButton.hidden = false;
+    authModeToggle.hidden = false;
+    status("Revisa la bandeja de entrada y el correo no deseado. El enlace abrirá JBiker para definir tu contraseña.");
+  } catch (error) {
+    status("No se pudo solicitar el enlace. Verifica que Neon Auth tenga habilitado el envío de correos de recuperación.", true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+resetPasswordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!client) {
+    status("La conexión segura con Neon aún no está configurada.", true);
+    return;
+  }
+  const values = new FormData(resetPasswordForm);
+  const newPassword = String(values.get("newPassword") || "");
+  if (newPassword !== String(values.get("confirmPassword") || "")) {
+    status("La confirmación no coincide con la nueva contraseña.", true);
+    return;
+  }
+  if (!passwordResetToken) {
+    status("El enlace no es válido o ya venció. Solicita uno nuevo.", true);
+    return;
+  }
+  const button = document.getElementById("reset-password-submit");
+  button.disabled = true;
+  status("Actualizando contraseña…");
+  try {
+    const { error } = await client.auth.resetPassword({ newPassword, token: passwordResetToken });
+    if (error) throw error;
+    passwordResetToken = "";
+    window.history.replaceState({}, document.title, window.location.pathname);
+    resetPasswordForm.reset();
+    resetPasswordForm.hidden = true;
+    setAuthMode("signin");
+    document.getElementById("auth-title").textContent = "Contraseña actualizada";
+    document.getElementById("auth-description").textContent = "Inicia sesión con tu nueva contraseña.";
+    status("Contraseña guardada. Ya puedes volver a iniciar sesión.");
+  } catch (error) {
+    status("No se pudo actualizar la contraseña. El enlace puede haber vencido; solicita otro.", true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+if (passwordResetToken) {
+  form.hidden = true;
+  resetRequestForm.hidden = true;
+  resetPasswordForm.hidden = false;
+  authActions.hidden = true;
+  document.getElementById("auth-title").textContent = "Define tu contraseña";
+  document.getElementById("auth-description").textContent = "Crea una contraseña nueva para tu cuenta administradora.";
+  status("La contraseña debe tener al menos 8 caracteres.");
+} else if (new URLSearchParams(window.location.search).get("error")?.toUpperCase() === "INVALID_TOKEN") {
+  status("El enlace de recuperación venció o no es válido. Solicita uno nuevo.", true);
+}
+
+profileOpen.addEventListener("click", () => {
+  profilePanel.hidden = false;
+  activateProfileTab("account");
+});
+
+profileTabs.forEach((tab) => {
+  tab.addEventListener("click", () => activateProfileTab(tab.dataset.profileTab));
+  tab.addEventListener("keydown", (event) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const available = profileTabs.filter((item) => !item.hidden);
+    const position = available.indexOf(tab);
+    const offset = event.key === "ArrowRight" ? 1 : -1;
+    const next = available[(position + offset + available.length) % available.length];
+    next.focus();
+    activateProfileTab(next.dataset.profileTab);
+  });
+});
+
+document.getElementById("profile-close").addEventListener("click", () => { profilePanel.hidden = true; });
+profilePanel.addEventListener("click", (event) => {
+  if (event.target === profilePanel) profilePanel.hidden = true;
+});
+
+document.getElementById("profile-photo-pick").addEventListener("click", () => profilePhotoInput.click());
+
+profilePhotoInput.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    profileMessage.textContent = "Elige una imagen válida.";
+    profileMessage.dataset.error = "true";
+    return;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    const ratio = Math.min(1, 320 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    profileImage = canvas.toDataURL("image/jpeg", 0.78);
+    document.getElementById("profile-preview").src = profileImage;
+    document.getElementById("profile-preview").hidden = false;
+    document.getElementById("profile-preview-fallback").hidden = true;
+    profileMessage.textContent = "Foto lista. Guarda el perfil para sincronizarla.";
+    profileMessage.dataset.error = "false";
+  } catch {
+    profileMessage.textContent = "No se pudo leer esa imagen.";
+    profileMessage.dataset.error = "true";
+  }
+});
+
+/** Reads the stored permission object, accepting JSON text from older API responses. */
+function normalizedAdminPermissions(value) {
+  let source = value;
+  if (typeof source === "string") {
+    try { source = JSON.parse(source); } catch { source = {}; }
+  }
+  return { ...ALL_VIEW_PERMISSIONS, ...(source && typeof source === "object" ? source : {}), inicio: true };
+}
+
+/** Opens the selected profile editor, keeping email changes restricted to the signed-in account. */
+function openAdminEditor(profile) {
+  if (!isPrincipalAdmin) return;
+  editingAdminProfile = profile;
+  const isPrincipal = profile.role === "principal";
+  const isSelf = isPrincipal || String(profile.user_id) === String(currentUser?.id);
+  const label = profile.display_name || profile.email || "este administrador";
+  document.getElementById("admin-editor-title").textContent = `Editar a ${label}`;
+  document.getElementById("admin-editor-note").textContent = isPrincipal
+    ? "Puedes actualizar el nombre o enviar el enlace para renovar tu contraseña."
+    : "Actualiza el nombre, los permisos de menú o envía un enlace para renovar la contraseña.";
+  document.getElementById("admin-profile-name").value = profile.display_name || "";
+  const emailField = document.getElementById("admin-profile-email");
+  emailField.value = profile.email || "";
+  emailField.readOnly = true;
+  document.getElementById("admin-email-help").textContent = "El correo de acceso no se modifica desde este panel; Neon requiere un flujo de verificación. La persona puede actualizar el nombre, recuperar su contraseña y, si es administradora secundaria, recibir permisos por sección.";
+  document.getElementById("admin-permissions-fieldset").hidden = isPrincipal;
+  document.getElementById("principal-access-note").hidden = !isPrincipal;
+  document.getElementById("admin-editor-revoke").hidden = isPrincipal;
+  document.getElementById("admin-password-reset").textContent = isSelf ? "Actualizar mi contraseña por correo" : "Enviar enlace para actualizar contraseña";
+  document.getElementById("admin-profile-name").setAttribute("autocomplete", isSelf ? "name" : "off");
+  emailField.setAttribute("autocomplete", "off");
+  const permissions = normalizedAdminPermissions(profile.permissions);
+  adminPermissionsGrid.replaceChildren();
+  if (!isPrincipal) PERMISSION_VIEWS.forEach(([key, label]) => {
+    const item = document.createElement("label");
+    item.className = "permission-item";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.name = "adminPermission";
+    input.value = key;
+    input.checked = permissions[key] === true;
+    input.disabled = key === "inicio";
+    const text = document.createElement("span");
+    text.textContent = label;
+    item.append(input, text);
+    adminPermissionsGrid.append(item);
+  });
+  adminEditor.hidden = false;
+  adminEditor.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+/** Loads account profiles visible to the principal and builds the list without HTML injection. */
+async function loadAdminProfiles() {
+  if (!isPrincipalAdmin || !adminProfiles) return;
+  adminProfiles.replaceChildren();
+  const loading = document.createElement("p");
+  loading.className = "profile-note";
+  loading.textContent = "Cargando perfiles…";
+  adminProfiles.append(loading);
+
+  const { data, error } = await client.rpc("jbiker_list_admins");
+  if (error) {
+    adminProfiles.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "profile-note profile-error";
+    message.textContent = /jbiker_list_admins|schema cache|function.*does not exist/i.test(error.message || "")
+      ? "Falta aplicar neon/admin-management.sql en Neon para activar la administración de perfiles."
+      : error.message || "No se pudieron cargar los perfiles.";
+    adminProfiles.append(message);
+    return;
+  }
+
+  if (!Array.isArray(data) || data.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "profile-note";
+    empty.textContent = "No hay perfiles administradores registrados.";
+    adminProfiles.append(empty);
+    return;
+  }
+
+  data.forEach((profile) => {
+    const card = document.createElement("article");
+    card.className = "admin-profile-card";
+    const avatar = document.createElement("div");
+    avatar.className = "admin-profile-avatar";
+    const image = String(profile.profile_image || "");
+    if (/^data:image\/(?:jpeg|png|webp);base64,/i.test(image) || /^https:\/\//i.test(image)) {
+      const photo = document.createElement("img");
       photo.src = image;
       photo.alt = "";
       avatar.append(photo);
@@ -90,19 +487,17 @@ La app requiere iniciar sesión con una cuenta autorizada por el administrador p
     details.append(name, email, role, access);
     card.append(avatar, details);
 
-    if (profile.role !== "principal") {
-      const actions = document.createElement("div");
-      actions.className = "admin-profile-actions";
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.className = "btn light admin-profile-edit";
-      edit.textContent = "✎";
-      edit.title = "Editar permisos y acceso";
-      edit.setAttribute("aria-label", `Editar permisos de ${profile.display_name || profile.email || "este administrador"}`);
-      edit.addEventListener("click", () => openAdminEditor(profile));
-      actions.append(edit);
-      card.append(actions);
-    }
+    const actions = document.createElement("div");
+    actions.className = "admin-profile-actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "btn light admin-profile-edit";
+    edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>';
+    edit.title = "Editar nombre, correo propio, contraseña y permisos";
+    edit.setAttribute("aria-label", `Editar perfil de ${profile.display_name || profile.email || "este administrador"}`);
+    edit.addEventListener("click", () => openAdminEditor(profile));
+    actions.append(edit);
+    card.append(actions);
     adminProfiles.append(card);
   });
 }
@@ -160,6 +555,13 @@ adminPermissionsForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!isPrincipalAdmin || !editingAdminProfile) return;
   const button = document.getElementById("admin-permissions-save");
+  const displayName = document.getElementById("admin-profile-name").value.trim();
+  if (!displayName) {
+    document.getElementById("admin-profile-name").focus();
+    return;
+  }
+  const isSelf = String(editingAdminProfile.user_id) === String(currentUser?.id);
+  const isPrincipal = editingAdminProfile.role === "principal";
   const permissionMap = Object.fromEntries(PERMISSION_VIEWS.map(([key]) => [
     key,
     key === "inicio" || Boolean(adminPermissionsForm.querySelector(`[name="adminPermission"][value="${key}"]`)?.checked),
@@ -168,19 +570,30 @@ adminPermissionsForm.addEventListener("submit", async (event) => {
   profileMessage.textContent = "Guardando permisos…";
   profileMessage.dataset.error = "false";
   try {
-    const { data, error } = await client.rpc("jbiker_set_admin_permissions", {
-      admin_user_id: editingAdminProfile.user_id,
-      permission_map: permissionMap,
-    });
-    if (error) {
-      if (/jbiker_set_admin_permissions|schema cache|function.*does not exist/i.test(error.message || "")) {
-        throw new Error("Falta aplicar neon/admin-management.sql en Neon para guardar permisos por perfil.");
+    if (isSelf) {
+      const { data, error } = await client.auth.updateUser({ name: displayName });
+      if (error) throw error;
+      currentUser = data?.user || { ...currentUser, name: displayName };
+      setProfile(currentUser);
+      editingAdminProfile.display_name = displayName;
+      profileMessage.textContent = "Nombre del administrador principal actualizado.";
+    } else {
+      const { data, error } = await client.rpc("jbiker_update_admin_profile", {
+        admin_user_id: editingAdminProfile.user_id,
+        display_name: displayName,
+        permission_map: permissionMap,
+      });
+      if (error) {
+        if (/jbiker_update_admin_profile|schema cache|function.*does not exist/i.test(error.message || "")) {
+          throw new Error("Aplica neon/admin-management.sql en Neon para guardar los datos y permisos del perfil.");
+        }
+        throw error;
       }
-      throw error;
+      if (data !== true) throw new Error("No se pudo confirmar la actualización del perfil.");
+      editingAdminProfile.display_name = displayName;
+      editingAdminProfile.permissions = permissionMap;
+      profileMessage.textContent = "Cambios guardados. Los permisos se aplicarán cuando el administrador vuelva a ingresar.";
     }
-    if (data !== true) throw new Error("No se pudo confirmar la actualización de permisos.");
-    editingAdminProfile.permissions = permissionMap;
-    profileMessage.textContent = "Permisos guardados. Se aplicarán cuando el administrador vuelva a ingresar.";
     adminEditor.hidden = true;
     await loadAdminProfiles();
   } catch (error) {
@@ -199,7 +612,7 @@ adminPasswordReset.addEventListener("click", () => {
   if (editingAdminProfile) sendAdminPasswordReset(editingAdminProfile, adminPasswordReset);
 });
 document.getElementById("admin-editor-revoke").addEventListener("click", () => {
-  if (editingAdminProfile) revokeAdminProfile(editingAdminProfile);
+  if (editingAdminProfile && editingAdminProfile.role !== "principal") revokeAdminProfile(editingAdminProfile);
 });
 
 profileForm.addEventListener("submit", async (event) => {
