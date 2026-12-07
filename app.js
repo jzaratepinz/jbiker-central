@@ -65,6 +65,15 @@ const date = (value) => value ? new Date(`${value}T12:00:00`).toLocaleDateString
 /** Calculates a quote total including approved additional work. */
 const quoteTotal = (quote) => (Array.isArray(quote.lineas) ? quote.lineas.reduce((sum, line) => sum + Number(line.cantidad || 1) * Number(line.valor || 0), 0) : Number(quote.total) || 0) + (Array.isArray(quote.adicionales) ? quote.adicionales.reduce((sum, line) => sum + Number(line.cantidad || 1) * Number(line.valor || 0), 0) : 0);
 
+/** Only approved amounts belong in receivables and delivery. */
+window.JBIKER_CHARGE_TOTAL=order=>{
+  if(order.estado==="Devuelta sin reparación")return 0;
+  if(order.estado==="Entregada"&&order.totalCerrado!=null)return Number(order.totalCerrado)||0;
+  const quote=data.cotizaciones.find(q=>q.id===order.cotizacionId||q.ordenId===order.id);
+  if(quote?.revisionAdicional)return Number(quote.revisionAdicional.totalAnterior)||0;
+  return quote?["Aprobada","Entregada"].includes(quote.estado)?quoteTotal(quote):0:order.estado==="Entregada"?Number(order.total)||0:0;
+};
+
 /** Closes the shared dialog used by every feature form. */
 function closeModal() {
   document.getElementById("bg").classList.remove("open");
@@ -78,7 +87,7 @@ function render() {
   const month = businessDate().slice(0, 7);
   document.getElementById("n-total").textContent = cash(data.cotizaciones.filter((quote) => quote.fecha?.startsWith(month)).reduce((sum, quote) => sum + quoteTotal(quote), 0));
   const localToday = businessDate();
-  document.getElementById("n-orders-open").textContent = (data.ordenes || []).filter((order) => order.estado !== "Entregada").length;
+  document.getElementById("n-orders-open").textContent = (data.ordenes || []).filter(order=>!["Entregada","Devuelta sin reparación"].includes(order.estado)).length;
   document.getElementById("n-appointments-today").textContent = (data.citas || []).filter((appointment) => appointment.fecha === localToday && !["Atendida", "Cancelada"].includes(appointment.estado)).length;
   renderWorkshopToday(localToday);
   document.getElementById("recent-bikes").innerHTML = data.motos.slice(-4).reverse().map((moto) => `<tr><td><b>${escapeHtml(moto.marca)} ${escapeHtml(moto.modelo)}</b></td><td>${escapeHtml(moto.placa)}</td><td>${escapeHtml(moto.cliente)}</td><td><span class="badge ${moto.estado === "En taller" ? "pending" : ""}">${escapeHtml(moto.estado)}</span></td></tr>`).join("") || '<tr><td colspan="4">Sin motos registradas.</td></tr>';
@@ -92,10 +101,9 @@ function render() {
 function renderWorkshopToday(today) {
   document.querySelectorAll("[data-requires-view]").forEach((item) => { item.hidden = !canUseView(item.dataset.requiresView); });
   const orders = data.ordenes || [];
-  const ready = orders.filter((order) => order.estado === "Lista para entregar");
+  const ready=orders.filter(order=>order.estado==="Lista para entregar"&&data.cotizaciones.some(q=>(q.id===order.cotizacionId||q.ordenId===order.id)&&q.estado==="Aprobada"&&!q.revisionAdicional));
   const getBalance = (order) => {
-    const quote = data.cotizaciones.find((q) => q.id === order.cotizacionId || q.ordenId === order.id);
-    const charged = quote ? quoteTotal(quote) : Number(order.total || 0);
+    const charged=window.JBIKER_CHARGE_TOTAL(order);
     const paid = (order.pagos || []).reduce((sum, p) => sum + (Number(p.valor) || 0), 0);
     return Math.max(0, charged - paid);
   };
@@ -137,12 +145,12 @@ function renderTables() {
   const quoteSearch = (document.getElementById("find-quote")?.value || "").toLowerCase();
   const quoteFilter = document.getElementById("filter-quote")?.value || "all";
   document.getElementById("quotes").innerHTML = data.cotizaciones.filter((quote) => (`${quote.cliente} ${quote.num}`).toLowerCase().includes(quoteSearch) && (quoteFilter === "all" || quote.estado === quoteFilter)).slice().reverse().map((quote) => {
-    const delivered = quote.estado === "Entregada";
+    const delivered=quote.estado==="Entregada"||data.ordenes.some(o=>(o.id===quote.ordenId||o.cotizacionId===quote.id)&&["Entregada","Devuelta sin reparación"].includes(o.estado));
     const statusControl = delivered
-      ? '<span class="badge">Entregada desde la orden de trabajo</span>'
+      ? '<span class="badge">Cerrada desde la orden de trabajo</span>'
       : `<select aria-label="Estado ${escapeHtml(quote.num)}" data-status="${escapeHtml(quote.id)}"><option ${quote.estado === "Pendiente" ? "selected" : ""}>Pendiente</option><option ${quote.estado === "Aprobada" ? "selected" : ""}>Aprobada</option><option ${quote.estado === "Rechazada" ? "selected" : ""}>Rechazada</option></select>`;
     const additional = delivered ? "" : `<button class="text-button" data-extra="${escapeHtml(quote.id)}">＋ Agregar adicional</button>`;
-    return `<article class="card quote"><details class="quote-fold" data-quote-id="${escapeHtml(quote.id)}"><summary><div class="quote-summary-heading"><h3>${escapeHtml(quote.num)} · ${escapeHtml(quote.cliente)}</h3><span class="badge ${quote.estado === "Pendiente" ? "pending" : ""}">${escapeHtml(quote.estado)}</span></div><div class="quote-summary-meta"><small>${escapeHtml(getMoto(quote.moto)?.marca || "Moto")} ${escapeHtml(getMoto(quote.moto)?.modelo || "")} · ${date(quote.fecha)}</small><strong>${cash(quoteTotal(quote))}</strong></div><span class="quote-chevron" aria-hidden="true">⌄</span></summary><div class="quote-content"><p>${escapeHtml(quote.detalle || "Sin detalle registrado")}</p>${statusControl}<div class="quote-actions">${additional}<button class="text-button" data-print="${escapeHtml(quote.id)}">Ver cotización</button><button class="text-button" data-whatsapp="${escapeHtml(quote.id)}">Enviar PDF</button><button class="text-button" data-del="cotizaciones" data-id="${escapeHtml(quote.id)}">Eliminar</button></div></div></details></article>`;
+    return `<article class="card quote"><details class="quote-fold" data-quote-id="${escapeHtml(quote.id)}"><summary><div class="quote-summary-heading"><h3>${escapeHtml(quote.num)} · ${escapeHtml(quote.cliente)}</h3><span class="badge ${quote.estado === "Pendiente" ? "pending" : ""}">${escapeHtml(quote.estado)}</span></div><div class="quote-summary-meta"><small>${escapeHtml(getMoto(quote.moto)?.marca || "Moto")} ${escapeHtml(getMoto(quote.moto)?.modelo || "")} · ${date(quote.fecha)}</small><strong>${cash(quoteTotal(quote))}</strong></div><span class="quote-chevron" aria-hidden="true">⌄</span></summary><div class="quote-content"><p>${escapeHtml(quote.detalle || "Sin detalle registrado")}</p>${statusControl}${quote.aprobacion?`<small>Aprobación v${escapeHtml(quote.aprobacion.version)} · ${escapeHtml(quote.aprobacion.medio||"")} · ${cash(quote.aprobacion.total)} · ${date(businessDate(new Date(quote.aprobacion.fecha)))}</small>`:""}<div class="quote-actions">${additional}<button class="text-button" data-print="${escapeHtml(quote.id)}">Ver cotización</button><button class="text-button" data-whatsapp="${escapeHtml(quote.id)}">Enviar PDF</button><button class="text-button" data-del="cotizaciones" data-id="${escapeHtml(quote.id)}">Eliminar</button></div></div></details></article>`;
   }).join("") || '<div class="card quote">No hay cotizaciones que coincidan.</div>';
 }
 
@@ -266,7 +274,12 @@ document.getElementById("quotes").addEventListener("change", (event) => {
   if (!select) return;
   const quote = data.cotizaciones.find((item) => item.id === select.dataset.status);
   if (!quote) return;
-  quote.estado = select.value; window.JBIKER_SYNC_ORDER_QUOTES?.(); save(); render();
+  const next=select.value;select.value=quote.estado;
+  if(next==="Aprobada"){window.JBIKER_REQUEST_APPROVAL?.(quote);return;}
+  const before=structuredClone(data);
+  if(window.JBIKER_QUOTE_STATUS?.(quote,next)!==true){select.value=quote.estado;return;}
+  try{save();}catch{data=before;render();notify("No se pudo guardar la decisión.");return;}
+  render();
 });
 
 /** Replaces local data only after the authenticated cloud adapter dispatches its snapshot. */

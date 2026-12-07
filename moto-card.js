@@ -53,7 +53,7 @@
     ["chasis","VIN / número de chasis","text","Opcional",false]
   ];
   /** Creates or updates a motorcycle; OCR suggestions remain editable before save. */
-  function openMotoForm(motoId){
+  function openMotoForm(motoId,afterSave){
     const existing=motoId?data.motos.find(m=>m.id===motoId):null;
     const bg=document.getElementById("bg"),form=document.getElementById("form"),title=document.getElementById("modal-title");
     title.textContent=existing?"Editar moto":"Registrar moto";form.className="form";
@@ -74,20 +74,23 @@
        const plate=String(d.placa||"").replace(/[^a-z0-9]/gi,"").toUpperCase();
        if(data.motos.some(moto=>moto.id!==motoId&&String(moto.placa||"").replace(/[^a-z0-9]/gi,"").toUpperCase()===plate)){notify("Ya existe una moto registrada con esa placa.");return;}
       const moto={...d,modelo:d.linea,linea:d.linea,anio:Number(d.anio),cilindraje:Number(d.cilindraje),capacidad:Number(d.capacidad)||""};
-      if(existing)Object.assign(existing,moto);else data.motos.push({id:crypto.randomUUID(),...moto});
-      save();closeModal();render();go("motos");notify(existing?"Moto actualizada correctamente.":"Moto registrada correctamente.");
+      const index=existing?data.motos.indexOf(existing):-1,saved={...existing,id:existing?.id||crypto.randomUUID(),...moto};
+      if(existing)data.motos[index]=saved;else data.motos.push(saved);
+      try{save();}catch{if(existing)data.motos[index]=existing;else data.motos.pop();notify("No se pudo guardar la ficha. Conservamos lo que digitaste.");return;}
+      closeModal();render();notify(existing?"Moto actualizada correctamente.":"Moto registrada correctamente.");
+      if(typeof afterSave==="function")afterSave(saved);else go("motos");
     };
   }
-  window.openForm=function(type,motoId){if(type==="moto")return openMotoForm(motoId);return originalOpenForm(type,motoId)};
+  window.openForm=function(type,motoId,afterSave){if(type==="moto")return openMotoForm(motoId,afterSave);return originalOpenForm(type,motoId)};
   /** Adds one extra service/part line and returns its quote to pending review. */
   function openAdditionalForm(id){
     const q=data.cotizaciones.find(x=>x.id===id);if(!q)return;
     const linkedOrder=data.ordenes?.find(order=>order.cotizacionId===q.id||order.id===q.ordenId);
-    if(q.estado==="Entregada"||linkedOrder?.estado==="Entregada"){notify("La moto ya fue entregada. No se pueden añadir trabajos a esta orden.");return;}
+    if(q.estado==="Entregada"||["Entregada","Devuelta sin reparación"].includes(linkedOrder?.estado)){notify("La moto ya fue entregada. No se pueden añadir trabajos a esta orden.");return;}
     const bg=document.getElementById("bg"),form=document.getElementById("form"),title=document.getElementById("modal-title");title.textContent="Agregar adicional a "+q.num;form.className="form";
     form.innerHTML='<div class="field wide"><label for="extra-concepto">Trabajo o repuesto adicional</label><input id="extra-concepto" required maxlength="120" placeholder="Describe el trabajo o repuesto"></div><div class="field"><label for="extra-cantidad">Cantidad</label><input id="extra-cantidad" type="number" min="1" step="1" value="1" required></div><div class="field"><label for="extra-valor">Valor unitario (COP)</label><input id="extra-valor" type="number" min="0" step="1" required></div><div class="field wide"><small>El adicional se suma al total y quedará identificado en el PDF. La cotización vuelve a Pendiente para compartir la actualización con el cliente.</small></div><div class="actions"><button type="button" class="btn light" id="cancel">Cancelar</button><button class="btn">Guardar adicional</button></div>';
     bg.classList.add("open");document.getElementById("cancel").onclick=closeModal;
-    form.onsubmit=e=>{e.preventDefault();const concepto=document.getElementById("extra-concepto").value.trim(),cantidad=Number(document.getElementById("extra-cantidad").value),valor=Number(document.getElementById("extra-valor").value);if(!concepto||cantidad<1||valor<0)return;q.adicionales=q.adicionales||[];q.adicionales.push({concepto,cantidad,valor,fecha:new Date().toISOString().slice(0,10)});q.estado="Pendiente";save();closeModal();render();notify("Adicional agregado. Cotización pendiente de actualización.")};
+    form.onsubmit=e=>{e.preventDefault();const concepto=document.getElementById("extra-concepto").value.trim(),cantidad=Number(document.getElementById("extra-cantidad").value),valor=Number(document.getElementById("extra-valor").value);if(!concepto||cantidad<1||valor<0)return;const before=structuredClone(data);window.JBIKER_PREPARE_EXTRA(q);q.adicionales=q.adicionales||[];q.adicionales.push({concepto,cantidad,valor,fecha:new Date().toISOString().slice(0,10)});q.estado="Pendiente";try{save();}catch{data=before;render();notify("No se pudo guardar el adicional.");return;}closeModal();render();notify("Adicional agregado. Espera la aprobación antes de cobrar.")};
   }
   document.addEventListener("click",e=>{const extra=e.target.closest("[data-extra]");if(extra)openAdditionalForm(extra.dataset.extra);});
   /** Normalizes OCR output so Spanish labels and values are easier to match. */

@@ -696,3 +696,11 @@ if (!createClient) {
     if (data?.user) return enterSession(data.user);
   }).catch((error) => status(error.message || "No se pudo recuperar la sesión.", true));
 }
+
+### v48: flujo guiado por orden de trabajo
+
+- **Registrar moto** crea la ficha. **Recibir moto** abre una OT e incluye acceso directo para registrar una placa nueva y regresar con esa moto seleccionada, sin abrir la orden hasta terminar la inspección.
+- La recepción exige elegir un estado de revisión para cada punto. Detecta una OT abierta de la moto y permite regresar a ella. Una cotización independiente aprobada se vincula a la visita abierta elegible, o requiere pasar por recepción si no hay visita.
+- El diagnóstico de ingreso guarda el trabajo propuesto por separado. En reparación, se registra el trabajo realizado; el siguiente paso es verificarlo antes de entregar.
+- La aprobación registra fecha, medio, versión y total. Un adicional pendiente pausa la orden y bloquea entrega; si se rechaza, se conserva lo aprobado. Aceptar un adicional después de que la moto estaba lista requiere volver a verificar.
+- La devolución sin reparación cierra la visita con motivo y constancia sin registrar cobro. El saldo por cobrar no suma cotizaciones pendientes o rechazadas. El cierre guarda el total aprobado con el que se entregó.

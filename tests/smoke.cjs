@@ -159,7 +159,7 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
        unobscured=await field.evaluate(e=>{const b=e.getBoundingClientRect();return document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)===e;});
      }
      assert(unobscured,"El control de inspección "+i+" queda debajo de otro elemento");
-     await field.selectOption({index:i%3});
+     await field.selectOption({index:1+i%3});
      assert.match(await field.inputValue(),/: (Sin novedad|Observación|Requiere atención)$/);
    }
    await receiving.locator("#receive-bike").selectOption("m1");
@@ -342,12 +342,18 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   assert.equal((await snapshot(intake)).citas[0].hora,"11:45");
   await intake.locator("[data-receive-appointment]").click();
   assert.equal(await intake.locator("#receive-reason").inputValue(),"Diagnóstico de prueba");
+  for(const item of await intake.locator(".intake-checklist select").all())await item.selectOption({index:1});
   await intake.locator('[name=aceptacion]').check();
   await intake.locator("#form .actions button").last().click();
   await intake.locator("#bg").waitFor({state:"hidden"});
   let records=await snapshot(intake);
   const newOrder=records.ordenes.find(row=>row.id!=="o1");assert(newOrder);
+  if(process.env.JBIKER_PREVIEW_DIR)await intake.screenshot({path:path.join(process.env.JBIKER_PREVIEW_DIR,"01-Diagnostico-en-recepcion.png"),style:"#toast {visibility:hidden}"});
   assert.equal(newOrder.citaId,appointment.id);assert.equal(records.citas[0].estado,"Atendida");
+  await intake.locator("[data-order-diagnosis]").click();
+  await intake.locator("#diagnosis").fill("Inspección inicial de prueba");
+  await intake.locator("#work-done").fill("Revisión propuesta");
+  await intake.getByRole("button",{name:"Guardar diagnóstico"}).click();
   await intake.locator("[data-order-quote]").click();
   assert.equal(await intake.locator("#quote-bike").inputValue(),"m1");
   await intake.locator('[name=concepto]').fill("Mano de obra QA");await intake.locator('[name=valor]').fill("25050");
@@ -366,7 +372,13 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   const quoteDetails=intake.locator('details[data-quote-id="'+linked.cotizacionId+'"]');
   await quoteDetails.locator("summary").click();
   await quoteDetails.locator("[data-status]").selectOption("Aprobada");
+  await intake.locator("#approval-medium").selectOption("WhatsApp");
+  await intake.getByRole("button",{name:"Confirmar aprobación"}).click();
   assert.equal((await stateOf()).estado,"Autorizada");
+  if(process.env.JBIKER_PREVIEW_DIR){
+    await mobileNav("ordenes");
+    await intake.screenshot({path:path.join(process.env.JBIKER_PREVIEW_DIR,"02-Orden-autorizada.png"),style:"#toast {visibility:hidden}"});
+  }
   await mobileNav("ordenes");
   const orderCard=()=>intake.locator(".order-card").filter({hasText:newOrder.num});
   await orderCard().locator('[data-order-state="En reparación"]').click();
@@ -378,7 +390,7 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   assert.equal(await orderCard().locator("[data-work-timer]").count(),0);
   assert(await orderCard().getByText("Tiempo pausado",{exact:true}).isVisible());
   await orderCard().locator('[data-order-state="En reparación"]').click();
-  await orderCard().locator('[data-order-state="Lista para entregar"]').click();
+  assert.equal(await orderCard().locator('[data-order-state="Lista para entregar"]').count(),0);
   assert.equal((await stateOf()).estado,"En reparación");
   await orderCard().locator("[data-order-diagnosis]").click();
   await intake.locator("#diagnosis").fill("Validación QA: filtro sucio.");
@@ -392,6 +404,7 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   await intake.locator("#used-qty").fill("2");
   await intake.locator("#form .actions button").last().click();
   assert.equal((await snapshot(intake)).partes[0].stock,4);
+  intake.once("dialog",d=>d.accept());
   await orderCard().locator('[data-order-state="Lista para entregar"]').click();
   await orderCard().locator("[data-deliver-order]").click();
   await intake.locator("#pay-value").fill("10000");
@@ -421,6 +434,129 @@ const snapshot = page => page.evaluate(()=>JSON.parse(localStorage.getItem("jbik
   assert(csv.includes('"Pago recibido"')&&csv.includes("20000")&&csv.includes("15050")&&csv.includes("10000"));
   assert.deepEqual(intake.errors,[]);await intake.close();
   console.log("Agenda → recepción → cotización vinculada + Caja/CSV en móvil OK");
+
+  // Edge cases from the intake-to-delivery audit. All accounts and assets are simulated.
+  reset(); const edges=await pageFor(1280);
+  const goEdge=async view=>edges.locator('.nav [data-view='+view+']').click();
+  const local=()=>snapshot(edges);
+  const getOrder=async id=>(await local()).ordenes.find(o=>o.id===id);
+  const orderLoc=num=>edges.locator(".order-card").filter({hasText:num});
+  const submit=()=>edges.locator("#form .actions button").last().click();
+  const intakeOpen=()=>edges.locator("#v-ordenes [data-receive]").first().click();
+  const quoteDecision=async (id,status)=>{
+    const q=edges.locator('details[data-quote-id="'+id+'"]');
+    if((await q.getAttribute('open'))===null)await q.locator('summary').click();
+    await q.locator('[data-status]').selectOption(status);
+    if(status==="Aprobada"){
+      await edges.locator("#approval-medium").selectOption("WhatsApp");
+      await edges.getByRole("button",{name:"Confirmar aprobación"}).click();
+    }
+  };
+  async function freshReception(reason){
+    await intakeOpen();await edges.locator("#receive-bike").selectOption("m1");
+    await edges.locator("#receive-reason").fill(reason);
+    await edges.locator('[name=aceptacion]').check();
+    assert.equal(await edges.locator(".intake-checklist select").first().inputValue(),"");
+    await submit();
+    assert(await edges.locator("#bg").isVisible(),"untouched inspections cannot submit");
+    for(const input of await edges.locator(".intake-checklist select").all())await input.selectOption({index:1});
+    await submit();await edges.locator("#bg").waitFor({state:"hidden"});
+    return (await local()).ordenes.at(-1);
+  }
+  async function diagnostic(card,early){
+    await card.locator("[data-order-diagnosis]").click();
+    await edges.locator("#diagnosis").fill(early?"Inspección de ingreso":"Inspección final");
+    await edges.locator("#work-done").fill(early?"Trabajo sugerido":"Trabajo terminado");
+    await submit();
+  }
+  async function newQuote(order,amount){
+    const c=orderLoc(order.num);
+    assert.equal(await c.locator("[data-order-quote]").count(),0);
+    await diagnostic(c,true);
+    assert.equal((await getOrder(order.id)).trabajoPropuesto,"Trabajo sugerido");
+    assert.equal((await getOrder(order.id)).trabajo,undefined);
+    await c.locator("[data-order-quote]").click();
+    await edges.locator("[name=concepto]").fill("Revisión y mano de obra QA");
+    await edges.locator("[name=valor]").fill(String(amount));await submit();
+    return (await getOrder(order.id)).cotizacionId;
+  }
+
+  await goEdge("ordenes");
+  const first=await freshReception("Recepción y rechazo");
+  await intakeOpen();await edges.locator("#receive-bike").selectOption("m1");
+  assert.match(await edges.locator("#open-intake-warning").textContent(),/OT-/);
+  assert(await edges.locator("#form .actions button").last().isDisabled());
+  await edges.locator("#view-open-intake").click();
+  assert.equal((await local()).ordenes.length,2);
+  assert(await orderLoc(first.num).isVisible());
+  const qFirst=await newQuote(first,100000);
+  await goEdge("cotizaciones");await quoteDecision(qFirst,"Rechazada");
+  assert.equal(await edges.locator("#n-receivable").textContent().then(s=>s.replace(/\D/g,'')),"80000");
+  await goEdge("ordenes");await orderLoc(first.num).locator("[data-return-order]").click();
+  await edges.locator("#return-reason").fill("Cliente rechazó la cotización de prueba.");
+  await edges.locator("[name=confirmada]").check();await submit();
+  assert.equal((await getOrder(first.id)).estado,"Devuelta sin reparación");
+  assert.equal((await getOrder(first.id)).pagos.length,0);
+  assert.equal((await getOrder(first.id)).devolucion.motivo,"Cliente rechazó la cotización de prueba.");
+  const second=await freshReception("Segunda visita de la misma moto");
+  assert.notEqual(first.id,second.id);
+  await diagnostic(orderLoc(second.num),true);
+  await goEdge("cotizaciones");await edges.locator("#v-cotizaciones [data-new=cotizacion]").click();
+  await edges.locator("#quote-bike").selectOption("m1");
+  await edges.locator("[name=concepto]").fill("Cotización externa en recepción abierta");
+  await edges.locator("[name=valor]").fill("100000");await submit();
+  const external=(await local()).cotizaciones.at(-1);
+  await quoteDecision(external.id,"Aprobada");
+  const panel=edges.locator('details[data-quote-id="'+external.id+'"]');
+  await panel.locator("summary").click();
+  await panel.getByRole("button",{name:"Vincular a orden abierta"}).click();
+  assert.equal((await local()).ordenes.length,3,"standalone quote must link, not duplicate");
+  assert.equal((await getOrder(second.id)).cotizacionId,external.id);
+  assert.equal((await getOrder(second.id)).estado,"Autorizada");
+  let card=orderLoc(second.num);
+  await card.locator('[data-order-state="En reparación"]').click();await diagnostic(card,false);
+  edges.once("dialog",d=>d.accept());
+  await card.locator('[data-order-state="Lista para entregar"]').click();
+  async function extraPending(){
+    await goEdge("cotizaciones");
+    if((await panel.getAttribute("open"))===null)await panel.locator("summary").click();
+    await panel.locator('[data-extra]').click();
+    await edges.locator('#extra-concepto').fill('Adicional de prueba');
+    await edges.locator('#extra-valor').fill('20000');await submit();
+    assert.equal((await getOrder(second.id)).estado,"Esperando aprobación");
+    const quote=(await local()).cotizaciones.find(q=>q.id===external.id);
+    assert.equal(quote.revisionAdicional.totalAnterior,100000);
+    assert.equal(await edges.locator("#n-receivable").textContent().then(s=>s.replace(/\D/g,'')),"180000");
+    await goEdge("ordenes");
+    assert.equal(await card.locator('[data-deliver-order]').count(),0);
+    await card.getByRole("button",{name:"Revisar aprobación"}).click();
+    assert(await panel.locator("[data-status]").isVisible());
+  }
+  await extraPending();
+  await quoteDecision(external.id,"Rechazada");
+  assert.equal((await getOrder(second.id)).estado,"Lista para entregar");
+  assert.equal((await local()).cotizaciones.find(q=>q.id===external.id).adicionales.length,0);
+  await extraPending();
+  await quoteDecision(external.id,"Aprobada");
+  const approved=(await local()).cotizaciones.find(q=>q.id===external.id);
+  assert.equal(approved.aprobacion.total,120000);assert.equal(approved.aprobacion.medio,"WhatsApp");
+  assert.equal((await getOrder(second.id)).estado,"En reparación","approved extras require verification again");
+  await goEdge("ordenes");edges.once("dialog",d=>d.accept());
+  await card.locator('[data-order-state="Lista para entregar"]').click();
+  await card.locator('[data-deliver-order]').click();
+  await edges.locator("#pay-value").fill("120000");await edges.locator("#pay-method").selectOption("Efectivo");await submit();
+  const done=await getOrder(second.id);
+  assert.equal(done.estado,"Entregada");assert.equal(done.totalCerrado,120000);assert.equal(done.pagos[0].valor,120000);
+  await intakeOpen();await edges.getByRole("button",{name:"Registrar moto nueva"}).click();
+  await edges.locator("#moto-placa").fill("NVA12A");await edges.locator("#moto-marca").fill("Honda");
+  await edges.locator("#moto-linea").fill("CB");await edges.locator("#moto-anio").fill("2023");
+  await edges.locator("#moto-cliente").fill("Cliente prueba");await edges.locator("#moto-telefono").fill("3000000000");
+  await edges.getByRole("button",{name:"Guardar moto"}).click();
+  const registered=(await local()).motos.find(m=>m.placa==="NVA12A");
+  assert(registered);assert.equal(await edges.locator("#receive-bike").inputValue(),registered.id);
+  assert.equal((await local()).ordenes.filter(o=>o.motoId===registered.id).length,0,"the motorcycle form must not create a work order");
+  assert.deepEqual(edges.errors,[]);await edges.close();
+  console.log("Checklist individual, OT única, devolución sin deuda, enlace de cotización, adicional rechazado/aprobado y cobro autorizado OK");
 
   reset(); const a=await pageFor(1330), b=await pageFor(390);
   await a.evaluate(()=>{data.partes[0].stock=8;save();document.querySelector("#cloud-signout").click();});

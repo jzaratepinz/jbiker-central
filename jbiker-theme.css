@@ -422,3 +422,14 @@ html:has(.bike-history-dialog[open]) { overflow: hidden; }
   .bikes-table td[data-label]::before { content: attr(data-label) " "; }
   .bikes-table :is(.bike-phone,.bike-year,.bike-status,.bike-owner) { font-size: .84rem; color: #555862; }
 }
+
+/* Next action is separate from optional tools so the workshop can follow one order. */
+.order-actions .order-next { flex:1 1 100%; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:10px 12px; border:1px solid #e8c2ac; border-left:4px solid #e86528; border-radius:10px; background:#fff5ef; min-width:0; }
+.order-next>small { color:#913c20; font-weight:750; letter-spacing:.06em; flex:1 1 100%; }
+.order-next>p { color:#29221d; flex:1 1 190px; margin:0; overflow-wrap:anywhere; }
+.order-next .btn { min-height:44px; }
+.order-actions .order-secondary { flex:1 1 100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+#open-intake-warning:not(:empty) { color:#913c20; font-weight:650; margin:.5em 0; }
+@media(max-width:700px){.order-next>.btn{width:100%;} .order-secondary>.btn{min-height:44px;}}
+
+.order-card .order-primary { border-top:0; padding-top:0; }
