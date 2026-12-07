@@ -338,7 +338,7 @@ Cada fila de la referencia generada al final incluye el selector exacto y las pr
 | `.profile-summary-copy` | Agrupa nombre y rol junto a la foto en el encabezado del perfil. Propiedades: `display, gap, min-width`. |
 | `.profile-avatar-placeholder` | Inicial visible cuando el administrador aún no ha cargado una foto. Propiedades: `background, border, border-radius, color, display, flex, font-size, font-weight, height, object-fit, place-items, width`. |
 | `.profile-role` | Identifica si la cuenta es administrador principal o administrador. Propiedades: `background, border-radius, color, font-size, font-weight, max-width, padding, width`. |
-| `.profile-tabs` | Barra de pestañas del perfil y su desplazamiento horizontal en pantallas estrechas. Propiedades: `background, border, border-radius, display, gap, overflow-x, padding, scrollbar-width`. |
+| `.profile-tabs` | Barra de pestañas del perfil; mantiene ambas opciones dentro del ancho disponible y oculta el desplazamiento interno. Propiedades: `background, border, border-radius, display, flex-wrap, gap, max-width, min-width, overflow, padding, scrollbar-width, width`. |
 | `.profile-tab` | Pestaña para cambiar entre los paneles de perfil, administración y seguridad. Propiedades: `background, border, border-radius, color, cursor, flex, font, font-size, font-weight, min-height, padding, white-space`. |
 | `.profile-tab.active` | Resalta el panel de perfil seleccionado. Propiedades: `background, border-color, box-shadow, color`. |
 | `.profile-section` | Contenido de cada pestaña del perfil. Propiedades: `min-height`. |
