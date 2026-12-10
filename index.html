@@ -3,6 +3,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#15161a">
 <meta name="author" content="Jhon Zarate">
@@ -29,27 +30,27 @@
 </div>
 <h1 id="auth-title">Acceso del administrador</h1>
 <p id="auth-description">Inicia sesión para administrar el taller desde tus dispositivos.</p>
-<form class="auth-form" id="auth-form">
+<form class="auth-form" id="auth-form" method="post">
 <label id="auth-name-field" hidden>Nombre<input name="name" autocomplete="name">
 </label>
 <label>Correo electrónico<input name="email" type="email" autocomplete="username" required>
 </label>
 <label>Contraseña<input name="password" type="password" autocomplete="current-password" minlength="8" required>
 </label>
-<button class="btn" id="auth-submit">Iniciar sesión</button>
+<button class="btn" id="auth-submit" disabled>Iniciar sesión</button>
 </form>
-<form class="auth-form" id="reset-request-form" hidden>
+<form class="auth-form" id="reset-request-form" method="post" hidden>
 <label>Correo del administrador<input name="email" type="email" autocomplete="username" required>
 </label>
-<button class="btn" id="reset-request-submit">Enviar enlace de recuperación</button>
+<button class="btn" id="reset-request-submit" disabled>Enviar enlace de recuperación</button>
 <button class="auth-link" type="button" id="auth-back-to-signin">Volver al inicio de sesión</button>
 </form>
-<form class="auth-form" id="reset-password-form" hidden>
+<form class="auth-form" id="reset-password-form" method="post" hidden>
 <label>Nueva contraseña<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
 </label>
 <label>Confirmar contraseña<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
 </label>
-<button class="btn" id="reset-password-submit">Guardar nueva contraseña</button>
+<button class="btn" id="reset-password-submit" disabled>Guardar nueva contraseña</button>
 <button class="auth-link" id="reset-password-new-link" type="button">Solicitar un enlace nuevo</button>
 </form>
 <p class="auth-status" id="auth-status" role="status">
@@ -61,7 +62,7 @@
 <footer class="auth-credit">© 2026 Jhon Zarate · Desarrollador principal</footer>
 </section>
 </div>
-<div class="app" id="app-shell" hidden>
+<div class="app" id="app-shell" hidden inert>
 <aside class="side" id="workshop-sidebar">
 <div class="brand">
 <img class="brand-emblem" src="./icons/jbiker-emblem.png?v=1" alt="">
@@ -158,29 +159,29 @@
 </div>
 <div class="row dashboard-focus">
 <article class="card"><div class="card-head"><div><h2>Prioridades de hoy</h2><small>Citas del día y motos listas para entregar</small></div></div><div class="list" id="today-priorities"></div></article>
-<article class="card"><div class="card-head"><div><h2>Stock bajo</h2><small>Repuestos con pocas unidades</small></div><button class="btn light" data-goto="repuestos" data-requires-view="repuestos">Ver stock</button></div><div class="list" id="low-stock"></div></article>
+<article class="card" data-requires-view="repuestos"><div class="card-head"><div><h2>Stock bajo</h2><small>Repuestos con pocas unidades</small></div><button class="btn light" data-goto="repuestos" data-requires-view="repuestos">Ver stock</button></div><div class="list" id="low-stock"></div></article>
 </div>
 <details class="dashboard-more"><summary>Ver indicadores e historial reciente</summary>
 <div class="stats">
-<div class="stat">
+<div class="stat" data-requires-view="motos">
 <label>Motos registradas</label>
 <b id="n-motos">0</b>
 </div>
-<div class="stat">
+<div class="stat" data-requires-view="cotizaciones">
 <label>Cotizaciones pendientes</label>
 <b id="n-pend">0</b>
 </div>
-<div class="stat">
+<div class="stat" data-requires-view="repuestos">
 <label>Referencias de repuestos</label>
 <b id="n-parts">0</b>
 </div>
-<div class="stat">
+<div class="stat" data-requires-view="cotizaciones">
 <label>Valor cotizado este mes</label>
 <b id="n-total">$0</b>
 </div>
 </div>
 <div class="row">
-<article class="card">
+<article class="card" data-requires-view="motos">
 <div class="card-head">
 <div>
 <h2>Motos recientes</h2>
@@ -204,7 +205,7 @@
 </div>
 </article>
 </div>
-<article class="card">
+<article class="card" data-requires-view="cotizaciones">
 <div class="card-head">
 <div>
 <h2>Cotizaciones recientes</h2>
@@ -479,19 +480,19 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite">
 </div>
-<script defer src="./app.js?v=9">
+<script defer src="./app.js?v=10">
 </script>
-<script defer src="./quotes.js?v=4">
+<script defer src="./quotes.js?v=5">
 </script>
 <script defer src="./moto-card.js?v=21">
 </script>
-<script defer src="./workflow.js?v=14">
+<script defer src="./workflow.js?v=15">
 </script>
-<script defer src="./operations.js?v=8">
+<script defer src="./operations.js?v=9">
 </script>
 <script defer src="./neon-config.js?v=4">
 </script>
-<script type="module" src="./cloud-sync.js?v=15">
+<script type="module" src="./cloud-sync.js?v=18">
 </script>
 <script defer src="./pwa.js?v=3">
 </script>

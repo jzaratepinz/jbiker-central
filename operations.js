@@ -133,7 +133,7 @@
       return;
     }
     const options = data.partes
-      .map((part) => `<option value="${esc(part.id)}">${esc(part.nombre)} · ${part.stock} disponibles</option>`)
+      .map((part) => `<option value="${esc(part.id)}">${esc(part.nombre)} · ${esc(part.stock)} disponibles</option>`)
       .join("");
     showForm(
       "Registrar compra de repuestos",
@@ -304,6 +304,7 @@
   function renderAgenda() {
     const host = $("#appointments-list");
     if (!host) return;
+    if (!canUseView("agenda")) { host.replaceChildren(); return; }
     const records = data.citas
       .slice()
       .sort((a, b) => `${a.fecha} ${a.hora}`.localeCompare(`${b.fecha} ${b.hora}`));
@@ -383,6 +384,7 @@
   function renderHistory() {
     const host = $("#history-list");
     if (!host) return;
+    if (!canUseView("historial")) { host.replaceChildren(); return; }
     const query = ($("#history-search")?.value || "").toLowerCase().trim();
     const bikes = data.motos.filter((bike) =>
       [bike.placa, bike.marca, bike.modelo, bike.cliente].join(" ").toLowerCase().includes(query),
@@ -438,6 +440,7 @@
   function renderFinance() {
     const host = $("#finance-content");
     if (!host) return;
+    if (!canUseView("finanzas")) { host.replaceChildren(); return; }
     const recent = financeMovements();
     const sum = type => recent.filter(row => row.tipo === type).reduce((total, row) => total + row.valor, 0);
     const paid = sum("Pago recibido"), expenses = -sum("Gasto"), purchases = -sum("Compra recibida");
@@ -460,6 +463,7 @@
   function renderBoard() {
     const host = $("#workboard");
     if (!host) return;
+    if (!canUseView("tablero")) { host.replaceChildren(); return; }
     const stages = window.JBIKER_ORDER_STATES;
     host.innerHTML = stages.map((state) => {
       const orders = (data.ordenes || []).filter((order) => order.estado === state);

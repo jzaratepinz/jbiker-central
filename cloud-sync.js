@@ -1,11 +1,12 @@
-/** Neon Auth + Data API adapter for the single JBiker administrator. */
-let createClient = null;
-try {
-  ({ createClient } = await import("https://esm.sh/@neon/neon-js@0.10.2?bundle"));
-} catch {
-  // Keep a clear connection error in the sign-in screen if the CDN is unavailable.
+/** Neon Auth + Data API adapter for the JBiker workshop. */
+const startupUrl = new URL(window.location.href);
+let passwordResetToken = startupUrl.searchParams.get("token") || "";
+const recoveryInvalid = startupUrl.searchParams.get("error")?.toUpperCase() === "INVALID_TOKEN";
+if (startupUrl.searchParams.has("token") || recoveryInvalid) {
+  startupUrl.searchParams.delete("token");
+  if (recoveryInvalid) startupUrl.searchParams.delete("error");
+  window.history.replaceState(window.history.state, "", startupUrl.href);
 }
-
 const config = window.JBIKER_NEON_CONFIG || {};
 const gate = document.getElementById("auth-gate");
 const shell = document.getElementById("app-shell");
@@ -65,7 +66,6 @@ function readPending() {
 let profileImage = "";
 let isPrincipalAdmin = false;
 let editingAdminProfile = null;
-let passwordResetToken = new URLSearchParams(window.location.search).get("token") || "";
 const PERMISSION_VIEWS = [
   ["inicio", "Resumen"], ["motos", "Motos"], ["ordenes", "Órdenes"],
   ["tablero", "Tablero"], ["repuestos", "Repuestos"], ["cotizaciones", "Cotizaciones"],
@@ -91,7 +91,7 @@ function emptyData() {
 }
 
 function normalizeData(value) {
-  const clean = value && typeof value === "object" ? value : {};
+  const clean = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   for (const key of Object.keys(emptyData())) {
     if (!Array.isArray(clean[key])) clean[key] = [];
   }
@@ -109,7 +109,7 @@ function setProfile(user) {
   document.getElementById("profile-name").value = user?.name || "";
   document.getElementById("profile-email").textContent = user?.email || "";
   document.getElementById("profile-email-value").textContent = user?.email || "";
-  profileImage = user?.image || "";
+  profileImage = isWorkshopRaster(user?.image) ? user.image : "";
   const avatar = document.getElementById("profile-avatar");
   const fallback = document.getElementById("profile-avatar-fallback");
   const preview = document.getElementById("profile-preview");
@@ -129,7 +129,7 @@ function setProfile(user) {
 
 /** Applies the account's sidebar permissions and always keeps the summary available. */
 function applyViewPermissions(permissions) {
-  const normalized = { ...ALL_VIEW_PERMISSIONS, ...(permissions && typeof permissions === "object" ? permissions : {}), inicio: true };
+  const normalized = normalizedAdminPermissions(permissions);
   window.JBIKER_PERMISSIONS = normalized;
   document.querySelectorAll(".nav [data-view]").forEach((button) => {
     button.hidden = normalized[button.dataset.view] !== true;
@@ -157,7 +157,9 @@ function activateProfileTab(tabName) {
 function showApp(user) {
   currentUser = user;
   gate.hidden = true;
+  shell.inert = false;
   shell.hidden = false;
+  form.reset();
   profileOpen.hidden = false;
   signoutButton.hidden = false;
   setProfile(user);
@@ -175,7 +177,8 @@ function showGate() {
   isPrincipalAdmin = false;
   cloudReady = false;
   window.JBIKER_PERMISSIONS = null;
-  document.querySelectorAll(".nav [data-view]").forEach((button) => { button.hidden = false; });
+  document.querySelectorAll(".nav [data-view]").forEach((button) => { button.hidden = true; });
+  shell.inert = true;
   shell.hidden = true;
   gate.hidden = false;
   profilePanel.hidden = true;
@@ -183,7 +186,16 @@ function showGate() {
   activateProfileTab("account");
   profileOpen.hidden = true;
   signoutButton.hidden = true;
-  accountLabel.textContent = "";
+  editingAdminProfile = null;
+  adminEditor.hidden = true;
+  adminProfiles.replaceChildren();
+  adminPermissionsGrid.replaceChildren();
+  adminPermissionsForm.reset();
+  adminForm.reset();
+  profileForm.reset();
+  profileMessage.textContent = "";
+  setProfile(null);
+  window.dispatchEvent(new CustomEvent("jbiker:session-ended"));
 }
 
 function publishData(value) {
@@ -290,8 +302,16 @@ async function loadUserData(user) {
     return;
   }
 
+  if (!isPrincipalAdmin) throw new Error("El administrador principal debe inicializar los datos del taller.");
+  // Only a principal may explicitly migrate an old local copy to a brand-new workspace.
   const localText = localStorage.getItem("jbiker-central");
   if (localText) {
+    let legacy;
+    try { legacy = JSON.parse(localText); } catch { /* Preserve the original copy for recovery. */ }
+    if (!legacy || typeof legacy !== "object" || Array.isArray(legacy)
+      || !["motos", "partes", "cotizaciones"].every((key) => Array.isArray(legacy[key]))) {
+      throw new Error("No se pudo validar la copia anterior. Se conservó intacta; revísala antes de inicializar el taller.");
+    }
     const shouldTransfer = window.confirm(
       "¿Sincronizar con Neon los datos guardados en este navegador: clientes y teléfonos, motos, cotizaciones, órdenes, notas y fotos, inventario, citas y caja? Se guardarán en el proyecto JBiker, vinculados a tu cuenta de administrador."
     );
@@ -301,8 +321,10 @@ async function loadUserData(user) {
       status("No se transfirieron datos. Puedes iniciar sesión cuando quieras.");
       return;
     }
-    const localData = normalizeData(JSON.parse(localText));
+    const localData = normalizeData(legacy);
     await writeSnapshot(localData, { initialize: true });
+    try { if (localStorage.getItem("jbiker-central") === localText) localStorage.removeItem("jbiker-central"); }
+    catch { /* The committed data remains in Neon. */ }
     publishData(localData);
     cloudReady = true;
     showApp(user);
@@ -327,18 +349,18 @@ async function enterSession(user) {
   profileAdminTab.hidden = !isPrincipalAdmin;
   activateProfileTab("account");
   let permissions = ALL_VIEW_PERMISSIONS;
-  let needsPermissionsMigration = false;
   if (!isPrincipalAdmin) {
-    const result = await client.rpc("jbiker_get_my_permissions");
-    if (result.error) {
-      if (/jbiker_get_my_permissions|schema cache|function.*does not exist/i.test(result.error.message || "")) {
-        needsPermissionsMigration = true;
-      } else {
-        throw result.error;
-      }
-    } else {
-      permissions = result.data;
+    const { data, error } = await client.rpc("jbiker_get_my_permissions");
+    if (error || !parseAdminPermissions(data)) {
+      throw new Error("No se pudieron verificar los permisos de esta cuenta. Pide al administrador principal que revise la configuración.");
     }
+    const explicit = parseAdminPermissions(data);
+    // The legacy snapshot also includes data behind hidden menus. A partial
+    // account must wait for the area API, rather than download the full payload.
+    if (!PERMISSION_VIEWS.every(([key]) => Object.hasOwn(explicit, key) && explicit[key] === true)) {
+      throw new Error("Esta cuenta tiene acceso limitado. Por seguridad, no puede abrir los datos completos del taller. El acceso por área aún no está disponible.");
+    }
+    permissions = explicit;
   }
   applyViewPermissions(permissions);
   const { data: ownerId, error: ownerError } = await client.rpc("jbiker_principal_id");
@@ -346,10 +368,12 @@ async function enterSession(user) {
   if (typeof ownerId !== "string" || !ownerId) throw new Error("No se encontró el administrador principal del taller.");
   workspaceUserId = ownerId;
   await loadUserData(user);
-  if (needsPermissionsMigration) {
-    setCloudStatus("Permisos pendientes de configurar", "error");
-    window.notify?.("Aplica neon/admin-management.sql para activar los permisos por administrador.");
-  }
+}
+
+async function closeFailedSession() {
+  if (!currentUser || cloudReady) return;
+  showGate();
+  try { await client.auth.signOut(); } catch { /* The UI and workspace have already been cleared. */ }
 }
 
 form.addEventListener("submit", async (event) => {
@@ -384,6 +408,7 @@ form.addEventListener("submit", async (event) => {
     if (session.error) throw new Error(session.error.message);
     await enterSession(session.data?.user || result.data?.user);
   } catch (error) {
+    await closeFailedSession();
     status(error.message || "No fue posible conectar con Neon.", true);
   } finally {
     submitButton.disabled = false;
@@ -518,7 +543,7 @@ if (passwordResetToken) {
   document.getElementById("auth-title").textContent = "Define tu contraseña";
   document.getElementById("auth-description").textContent = "Crea una contraseña nueva para tu cuenta administradora.";
   status("La contraseña debe tener al menos 8 caracteres.");
-} else if (new URLSearchParams(window.location.search).get("error")?.toUpperCase() === "INVALID_TOKEN") {
+} else if (recoveryInvalid) {
   status("El enlace de recuperación venció o no es válido. Solicita uno nuevo.", true);
 }
 
@@ -615,12 +640,19 @@ profilePhotoInput.addEventListener("change", async (event) => {
 });
 
 /** Reads the stored permission object, accepting JSON text from older API responses. */
-function normalizedAdminPermissions(value) {
+function parseAdminPermissions(value) {
   let source = value;
   if (typeof source === "string") {
-    try { source = JSON.parse(source); } catch { source = {}; }
+    try { source = JSON.parse(source); } catch { return null; }
   }
-  return { ...ALL_VIEW_PERMISSIONS, ...(source && typeof source === "object" ? source : {}), inicio: true };
+  return source && typeof source === "object" && !Array.isArray(source) ? source : null;
+}
+
+function normalizedAdminPermissions(value) {
+  const source = parseAdminPermissions(value);
+  return Object.fromEntries(PERMISSION_VIEWS.map(([key]) => [key,
+    key === "inicio" || Boolean(source && Object.hasOwn(source, key) && source[key] === true),
+  ]));
 }
 
 /** Opens the selected profile editor, keeping email changes restricted to the signed-in account. */
@@ -674,7 +706,9 @@ async function loadAdminProfiles() {
   loading.textContent = "Cargando perfiles…";
   adminProfiles.append(loading);
 
+  const account = currentUser?.id;
   const { data, error } = await client.rpc("jbiker_list_admins");
+  if (!isPrincipalAdmin || currentUser?.id !== account) return;
   if (error) {
     adminProfiles.replaceChildren();
     const message = document.createElement("p");
@@ -700,7 +734,7 @@ async function loadAdminProfiles() {
     const avatar = document.createElement("div");
     avatar.className = "admin-profile-avatar";
     const image = String(profile.profile_image || "");
-    if (/^data:image\/(?:jpeg|png|webp);base64,/i.test(image) || /^https:\/\//i.test(image)) {
+    if (isWorkshopRaster(image)) {
       const photo = document.createElement("img");
       photo.src = image;
       photo.alt = "";
@@ -721,7 +755,9 @@ async function loadAdminProfiles() {
     const permissions = normalizedAdminPermissions(profile.permissions);
     const access = document.createElement("span");
     const accessCount = PERMISSION_VIEWS.filter(([key]) => key !== "inicio" && permissions[key] === true).length;
-    access.textContent = profile.role === "principal" ? "Acceso completo" : `${accessCount} secciones habilitadas`;
+    access.textContent = profile.role === "principal" || accessCount === PERMISSION_VIEWS.length - 1
+      ? "Acceso completo"
+      : "Permisos parciales · respaldo no disponible";
     details.append(name, email, role, access);
     card.append(avatar, details);
 
@@ -900,7 +936,7 @@ adminForm.addEventListener("submit", async (event) => {
     }
     if (data !== true) throw new Error("No se confirmó el alta. Verifica que la cuenta esté creada.");
     adminForm.reset();
-    profileMessage.textContent = "Administrador autorizado. Ya puede iniciar sesión en JBiker.";
+    profileMessage.textContent = "Cuenta registrada. Revisa sus permisos antes de habilitar el acceso al taller.";
     await loadAdminProfiles();
   } catch (error) {
     profileMessage.textContent = error.message || "No se pudo autorizar esa cuenta.";
@@ -911,7 +947,7 @@ adminForm.addEventListener("submit", async (event) => {
 });
 
 function lockSyncUI(lock) {
-  shell.inert = lock;
+  shell.inert = lock || shell.hidden;
   profilePanel.inert = lock;
   const dialog = document.getElementById("bg");
   if (dialog) dialog.inert = lock;
@@ -942,14 +978,17 @@ signoutButton.addEventListener("click", async () => {
     if (pendingSnapshot) scheduleSnapshot(retryDelay);
   }
 });
-window.addEventListener("jbiker:data-changed", (event) => {
-  if (!cloudReady || !currentUser) return;
-  pendingSnapshot = JSON.parse(JSON.stringify(event.detail));
-  persistPending();
+window.JBIKER_STAGE_SNAPSHOT = (value) => {
+  const key = activeDraftKey();
+  if (!cloudReady || !key || exclusiveSync) throw new Error("No hay una sesión disponible para guardar.");
+  const snapshot = JSON.parse(JSON.stringify(value));
+  // Write the tab draft first; callers can roll back synchronously if storage is full.
+  sessionStorage.setItem(key, JSON.stringify({ revision: workspaceRevision, payload: snapshot }));
+  pendingSnapshot = snapshot;
   if (syncConflict) return;
   setCloudStatus(navigator.onLine === false ? "Sin conexión · cambios pendientes" : "Sincronizando…", "pending");
   scheduleSnapshot();
-});
+};
 window.addEventListener("online", () => scheduleSnapshot(0));
 window.addEventListener("offline", () => {
   stopSyncTimer();
@@ -988,19 +1027,31 @@ window.JBIKER_RESTORE_SNAPSHOT = async (snapshot) => {
   }
 };
 
+let createClient = null;
+try {
+  ({ createClient } = await import("https://esm.sh/@neon/neon-js@0.10.2?bundle"));
+} catch {
+  // Keep a clear connection error in the sign-in screen if the CDN is unavailable.
+}
+
 if (!createClient) {
   status("No se pudo cargar el servicio de inicio de sesión. Revisa la conexión a internet.", true);
 } else if (!config.authUrl || !config.dataApiUrl) {
   status("La conexión con Neon aún no está configurada.", true);
 } else {
   client = createClient({ auth: { url: config.authUrl }, dataApi: { url: config.dataApiUrl } });
+  submitButton.disabled = false;
+  document.getElementById("reset-password-submit").disabled = false;
+  document.getElementById("reset-request-submit").disabled = false;
   // Do not replace a recovery form with a pre-existing active session.
-  const recoveryError=new URLSearchParams(window.location.search).get("error")?.toUpperCase()==="INVALID_TOKEN";
-  if(!passwordResetToken&&!recoveryError){
+  if(!passwordResetToken&&!recoveryInvalid){
     status("Ingresa con la cuenta autorizada del administrador JBiker.");
     client.auth.getSession().then(({data,error})=>{
       if(error)throw error;
       if(data?.user)return enterSession(data.user);
-    }).catch(error=>status(error.message||"No se pudo recuperar la sesión.",true));
+    }).catch(async error=>{
+      await closeFailedSession();
+      status(error.message||"No se pudo recuperar la sesión.",true);
+    });
   }
 }
